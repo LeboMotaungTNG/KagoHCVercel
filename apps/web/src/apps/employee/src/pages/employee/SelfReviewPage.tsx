@@ -62,9 +62,15 @@ export default function SelfReviewPage() {
         (sessionUser?.position as string) ||
         undefined
       }
-      period="Q2 2026"
+      period={currentReviewPeriod()}
       purpose="annual"
       type="self_review"
     />
   );
+}
+
+/** The review period: the current quarter, e.g. "Q4 2026" (was fixed at "Q2 2026"). */
+function currentReviewPeriod(): string {
+  const now = new Date();
+  return `Q${Math.floor(now.getMonth() / 3) + 1} ${now.getFullYear()}`;
 }

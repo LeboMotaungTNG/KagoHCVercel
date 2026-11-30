@@ -52,7 +52,8 @@ const ACTION_LABEL: Record<string, string> = {
 /** Owner/HR: assign a period's reviews to each employee's manager. */
 function AssignReviewsModal({ onClose }: { onClose: () => void }) {
   const now = new Date();
-  const [period, setPeriod] = useState(`${now.getFullYear()}-Q${Math.floor(now.getMonth() / 3) + 1}`);
+  // Same period format as self-reviews ("Q4 2026"), so assigned reviews and self-reviews line up.
+  const [period, setPeriod] = useState(`Q${Math.floor(now.getMonth() / 3) + 1} ${now.getFullYear()}`);
   const [department, setDepartment] = useState('');
   const [purpose, setPurpose] = useState<'quarterly' | 'annual' | 'probation' | 'ad_hoc'>('quarterly');
   const [busy, setBusy] = useState(false);
@@ -60,7 +61,7 @@ function AssignReviewsModal({ onClose }: { onClose: () => void }) {
   const [result, setResult] = useState<(AssignReviewsResult & { message?: string }) | null>(null);
 
   const submit = async () => {
-    if (!period.trim()) { setError('Enter the review period, e.g. 2026-Q4.'); return; }
+    if (!period.trim()) { setError('Enter the review period, e.g. Q4 2026.'); return; }
     setBusy(true); setError(null);
     try {
       setResult(await assignReviewsToManagers({ period: period.trim(), department: department.trim() || undefined, purpose }));
@@ -88,7 +89,7 @@ function AssignReviewsModal({ onClose }: { onClose: () => void }) {
         {!result ? (
           <>
             <label className="form-label small fw-semibold mt-2">Review period</label>
-            <input className="form-control form-control-sm" value={period} onChange={(e) => setPeriod(e.target.value)} placeholder="e.g. 2026-Q4" />
+            <input className="form-control form-control-sm" value={period} onChange={(e) => setPeriod(e.target.value)} placeholder="e.g. Q4 2026" />
             <label className="form-label small fw-semibold mt-3">Department (optional)</label>
             <input className="form-control form-control-sm" value={department} onChange={(e) => setDepartment(e.target.value)} placeholder="Leave blank for every department" />
             <label className="form-label small fw-semibold mt-3">Purpose</label>
