@@ -664,3 +664,17 @@ export async function assignReviewsToManagers(payload: {
 }): Promise<AssignReviewsResult & { message?: string }> {
   return http.post<AssignReviewsResult & { message?: string }>('/evaluations/assign', payload);
 }
+
+/**
+ * Move a DRAFT review onto the employee's current framework (after the owner
+ * customised or re-assigned it), keeping ratings for criteria that still exist.
+ * Submitted / final reviews are returned unchanged.
+ */
+export async function refreshEvaluationFramework(id: string): Promise<Evaluation> {
+  if (USE_MOCKS) {
+    const found = evaluationsStore.find((e) => e._id === id);
+    if (!found) throw new Error('Evaluation not found');
+    return found;
+  }
+  return http.post<Evaluation>(`/evaluations/${encodeURIComponent(id)}/refresh-framework`);
+}

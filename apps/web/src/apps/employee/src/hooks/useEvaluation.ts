@@ -5,6 +5,7 @@ import {
   queryEvaluations,
   saveEvaluationScores,
   submitEvaluation,
+  refreshEvaluationFramework,
 } from '../api/evaluations.api';
 
 import { updateGoalAssessedProgress } from '../utils/goalScoring';
@@ -73,6 +74,17 @@ export function useEvaluation({ employeeId, period, purpose, type }: UseEvaluati
     type,
   });
 })()
+  // A draft follows the owner's latest framework changes (ratings that still
+  // apply are kept); submitted and final reviews stay as they were done.
+  // Done here so it also covers a draft that createEvaluation resumed.
+  .then(async (found) => {
+    if (found?.status !== 'draft' || !found._id) return found;
+    try {
+      return await refreshEvaluationFramework(found._id);
+    } catch {
+      return found;
+    }
+  })
   .then((evalDoc) => {
     if (cancelled) return;
 
