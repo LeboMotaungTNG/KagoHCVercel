@@ -57,7 +57,7 @@ const OvertimeSettingsPanel = () => {
         <AlertBanner tone={message.includes("saved") ? "ok" : "warn"}>{message}</AlertBanner>
       )}
       <Row className="g-3">
-        {([['standardHoursPerDay', 'Standard hours per day', 1, 24, 1], ['overtimeRate', 'Overtime rate (x)', 1, 5, 0.1], ['weekendRate', 'Weekend rate (x)', 1, 5, 0.1], ['holidayRate', 'Holiday rate (x)', 1, 5, 0.1], ['approvalThreshold', 'Approval threshold (hours)', 0, 24, 0.5], ['maxOvertimePerDay', 'Max overtime per day', 0, 24, 0.5]] as const).map(([key, label, min, max, step]) => (
+        {([['standardHoursPerDay', 'Standard hours per day', 1, 24, 1], ['overtimeRate', 'Overtime rate (x)', 1, 5, 0.1], ['weekendRate', 'Weekend rate (x)', 1, 5, 0.1], ['holidayRate', 'Holiday rate (x)', 1, 5, 0.1], ['approvalThreshold', 'Approval threshold (hours)', 0, 24, 0.5], ['maxOvertimePerDay', 'Daily overtime guideline (h) — longer requests are flagged, not blocked', 0, 24, 0.5]] as const).map(([key, label, min, max, step]) => (
           <Col md={4} key={key}>
             <FormGroup>
               <Label className="small fw-bold" style={{ color: C.muted }}>{label}</Label>
