@@ -16,6 +16,16 @@ function sleep(ms = 180) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+// Leave out unset filters (they used to be sent as the text "undefined",
+// which matched nothing — e.g. the owner's analytics showed 0 goals).
+function toQuery(params?: object): string {
+  const query = new URLSearchParams();
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined && value !== null && String(value) !== '' && String(value) !== 'undefined') query.set(key, String(value));
+  });
+  return query.toString();
+}
+
 export async function listObjectives(params?: { period?: string; status?: string }): Promise<OrganizationalObjective[]> {
   if (USE_MOCKS) {
     await sleep();
@@ -25,7 +35,7 @@ export async function listObjectives(params?: { period?: string; status?: string
       return true;
     });
   }
-  const qs = new URLSearchParams(params as Record<string, string>).toString();
+  const qs = toQuery(params);
   return http.get(`/objectives${qs ? `?${qs}` : ''}`);
 }
 
@@ -91,7 +101,7 @@ export async function listGoals(params?: {
           : g
       );
   }
-  const qs = new URLSearchParams(params as Record<string, string>).toString();
+  const qs = toQuery(params);
   return http.get(`/goals${qs ? `?${qs}` : ''}`);
 }
 

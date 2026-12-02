@@ -36,8 +36,8 @@ export default function GoalsAttainmentPanel({
       >
         <div className="d-flex justify-content-between align-items-center mb-3 gap-2">
           <div style={{ fontSize: 13, color: C.muted }}>
-            Goals contribute {GOALS_MAX_MARKS} KPI points. Each Functional, Interpersonal, and Leadership
-            criterion is scored out of {5} marks.
+            Goals contribute {GOALS_MAX_MARKS} KPI points, shared between your goals for this period and
+            scored on their progress.
           </div>
           <StatusBadge
             label={`${goalsEarnedMarks.toFixed(1)} / ${max}`}
