@@ -108,12 +108,25 @@ export default function ResultsPage() {
 
   const stats = useMemo(() => {
     const managerReviews = evaluations.filter((e) => e.type === 'manager_review');
-    const latest = [...managerReviews].sort((a, b) => b.period.localeCompare(a.period))[0];
+    // Latest score: shown once HR/the manager has sent the moderated review to the owner
+    // (provisional) and again once the owner accepts it (final). Unfinished, sent-back
+    // or rejected moderations don't count.
+    const SCORED: EvaluationStatus[] = ['pending_owner', 'signed_off', 'reviewed', 'submitted'];
+    const when = (e: Evaluation) => new Date(String((e as any).updatedAt || (e as any).createdAt || 0)).getTime() || 0;
+    const latest = managerReviews
+      .filter((e) => SCORED.includes(e.status))
+      .sort((a, b) => b.period.localeCompare(a.period) || when(b) - when(a))[0];
     const pendingAck = managerReviews.filter((e) => e.status === 'submitted').length;
     const score = latest?.overallScore;
+    const stage =
+      latest?.status === 'pending_owner'
+        ? 'Provisional · awaiting owner sign-off'
+        : latest?.status === 'signed_off'
+          ? 'Final · accepted by owner'
+          : '';
     return {
       latestScore: typeof score === 'number' && Number.isFinite(score) ? score.toFixed(1) : '—',
-      latestBand: latest?.ratingBand ?? '',
+      latestBand: latest ? [latest.ratingBand, stage].filter(Boolean).join(' · ') : '',
       total: evaluations.length,
       pendingAck,
     };

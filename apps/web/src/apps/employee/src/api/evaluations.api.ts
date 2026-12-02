@@ -101,12 +101,30 @@ function matchesEvaluationQuery(
 }
 
 async function fetchEmployeeEvaluations(employeeId: string): Promise<Evaluation[]> {
+  // 1. GET /evaluations?employeeId= — open to every role; the server limits employees
+  //    to their own reviews (a manager's review of them shows once the owner accepts it).
+  // 2. GET /evaluations/employee/:id — owner/admin/HR only (403 for employees).
+  // Previously only (2) was tried and a 403 was shown as "0 reviews".
+  let denied = false;
+  try {
+    const data = await http.get<unknown>(`/evaluations?employeeId=${encodeURIComponent(employeeId)}`);
+    return asEvaluationList(data);
+  } catch (err) {
+    if (!(err instanceof ApiError && (err.status === 403 || err.status === 404))) throw err;
+    denied = err.status === 403;
+  }
   try {
     const data = await http.get<unknown>(`/evaluations/employee/${encodeURIComponent(employeeId)}`);
     return asEvaluationList(data);
   } catch (err) {
-    // Live API has no /evaluations/employee/:id (404 "Not Found").
-    if (err instanceof ApiError && (err.status === 404 || err.status === 403)) return [];
+    if (err instanceof ApiError && (err.status === 403 || err.status === 404)) {
+      if (denied || err.status === 403) {
+        throw new Error(
+          'your account is not allowed to list reviews yet. The server needs the latest backend update.'
+        );
+      }
+      return [];
+    }
     throw err;
   }
 }
