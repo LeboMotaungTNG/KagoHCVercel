@@ -27,7 +27,7 @@ import { FilterTabs, PageHero, PerformancePage } from "./ownerUi";
 import {
   // types
   type CompanyData, type CoFieldDef, type CustomLeaveType,
-  type LeaveBalance, type LeaveTypeConfig, type PayrollCalculation,
+  type LeaveTypeConfig, type PayrollCalculation,
   type PayrollRun, type PayrollSettings, type WorkSchedule,
   // constants
   DEFAULT_COMPANY_DATA, DEFAULT_LEAVE_TYPES, DEFAULT_PAYROLL_SETTINGS,
@@ -40,12 +40,12 @@ import {
   keepFilledCompany, cacheCompanyDetails, loadCachedCompanyDetails,
   LeaveIcon, LEAVE_ICON_KEYS,
   BCEA_META, mapStatutoryFromApi, mapCustomLeaveFromApi,
-  generateBalancesFromEmployees,
   computeOnboardingProgress,
   CONTACT_ROLES,
   orgApi,
 } from "../../shared/utils/organizationSettings";
 import { normalizeEmployeeList } from "../../shared/utils/employee";
+import LeaveBalancesPanel from "./LeaveBalancesPanel";
 
 // ─────────────────────────────────────────────
 // SHARED DESIGN TOKENS (matches Leave tab style)
@@ -1105,107 +1105,6 @@ const CustomLeaveRow = ({ leave, onEdit, onDelete }: { leave: CustomLeaveType; o
   );
 };
 
-// ---- Employee Balances Table ----
-const EmployeeBalancesTable = ({ balances, leaveTypes, customLeaveTypes }: { balances: LeaveBalance[]; leaveTypes: LeaveTypeConfig[]; customLeaveTypes: CustomLeaveType[]; }) => {
-  const [expandedRow, setExpandedRow] = useState<string | null>(null);
-  const enabledTypes = leaveTypes.filter(lt => lt.enabled);
-  const ths: React.CSSProperties = { padding: "10px 12px", fontSize: "11px", fontWeight: 700, color: "#718096", backgroundColor: "#F7FAFC", borderBottom: "2px solid #EDF2F7", textTransform: "uppercase", letterSpacing: "0.05em", whiteSpace: "nowrap" };
-  const tds: React.CSSProperties = { padding: "12px", fontSize: "13px", color: "#2D3748", borderBottom: "1px solid #EDF2F7", verticalAlign: "middle" };
-
-  const getBalance = (bal: LeaveBalance, typeId: string) => {
-    const raw = (bal as any)[typeId] as { opening: number; accrued: number; taken: number; planned: number } | undefined;
-    if (!raw) return null;
-    return { ...raw, closing: raw.opening + raw.accrued - raw.taken };
-  };
-
-  return (
-    <div style={{ overflowX: "auto", borderRadius: "8px", border: "1px solid #E2E8F0" }}>
-      <table style={{ width: "100%", borderCollapse: "collapse", minWidth: "700px" }}>
-        <thead>
-          <tr>
-            <th style={ths}>Employee</th>
-            {enabledTypes.map(lt => (
-              <th key={lt.id} style={{ ...ths, textAlign: "center" }}>
-                <span style={{ color: BCEA_META[lt.id]?.color }}>{BCEA_META[lt.id]?.label}</span>
-                <div style={{ fontWeight: 400, fontSize: "10px", color: "#A0AEC0", textTransform: "none" }}>Balance</div>
-              </th>
-            ))}
-            {customLeaveTypes.map(clt => (
-              <th key={clt.id} style={{ ...ths, textAlign: "center" }}>
-                <span style={{ color: clt.color, display: "inline-flex", alignItems: "center", gap: "5px", justifyContent: "center" }}>
-                  <LeaveIcon name={clt.icon} size={12} color={clt.color} /> {clt.name}
-                </span>
-                <div style={{ fontWeight: 400, fontSize: "10px", color: "#A0AEC0", textTransform: "none" }}>Balance</div>
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {balances.map((bal) => (
-            <React.Fragment key={bal.employeeId}>
-              <tr style={{ cursor: "pointer", backgroundColor: expandedRow === bal.employeeId ? "#F0F9FF" : "white" }} onClick={() => setExpandedRow(expandedRow === bal.employeeId ? null : bal.employeeId)}>
-                <td style={tds}>
-                  <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
-                    <div style={{ width: "32px", height: "32px", borderRadius: "50%", backgroundColor: C.primaryBg, display: "flex", alignItems: "center", justifyContent: "center", color: C.primary, fontWeight: 700, fontSize: "13px" }}>{bal.employeeName.charAt(0)}</div>
-                    <div><div style={{ fontWeight: 600, fontSize: "13px" }}>{bal.employeeName}</div><div style={{ fontSize: "11px", color: "#A0AEC0" }}>{bal.position} · {bal.department}</div></div>
-                  </div>
-                </td>
-                {enabledTypes.map(lt => {
-                  const b = getBalance(bal, lt.id);
-                  return <td key={lt.id} style={{ ...tds, textAlign: "center" }}>{b ? <span style={{ display: "inline-block", padding: "2px 8px", borderRadius: "12px", fontWeight: 600, fontSize: "12px", backgroundColor: b.closing > 0 ? "#D1FAE5" : "#FEE2E2", color: b.closing > 0 ? "#065F46" : "#991B1B" }}>{b.closing.toFixed(1)}</span> : <span style={{ color: "#CBD5E0" }}>—</span>}</td>;
-                })}
-                {customLeaveTypes.map(clt => (
-                  <td key={clt.id} style={{ ...tds, textAlign: "center" }}>
-                    <span style={{ display: "inline-block", padding: "2px 8px", borderRadius: "12px", fontWeight: 600, fontSize: "12px", backgroundColor: `${clt.color}18`, color: clt.color }}>{clt.entitlementDays.toFixed(1)}</span>
-                  </td>
-                ))}
-              </tr>
-              {expandedRow === bal.employeeId && (
-                <tr>
-                  <td colSpan={enabledTypes.length + customLeaveTypes.length + 1} style={{ padding: 0, backgroundColor: "#F8FAFC" }}>
-                    <div style={{ padding: "16px 20px" }}>
-                      <p style={{ fontSize: "12px", fontWeight: 700, color: "#718096", marginBottom: "12px", textTransform: "uppercase", letterSpacing: "0.05em" }}>Leave Breakdown — {bal.employeeName}</p>
-                      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(170px, 1fr))", gap: "10px" }}>
-                        {enabledTypes.map(lt => {
-                          const b = getBalance(bal, lt.id); if (!b) return null;
-                          const color = BCEA_META[lt.id]?.color || C.primary;
-                          return (
-                            <div key={lt.id} style={{ padding: "12px", borderRadius: "8px", border: `1px solid ${color}22`, backgroundColor: "white" }}>
-                              <div style={{ fontSize: "11px", fontWeight: 700, color, marginBottom: "8px" }}>{BCEA_META[lt.id]?.label}</div>
-                              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "4px", fontSize: "12px" }}>
-                                <span style={{ color: "#A0AEC0" }}>Opening</span><span style={{ fontWeight: 600 }}>{b.opening.toFixed(1)}</span>
-                                <span style={{ color: "#A0AEC0" }}>Accrued</span><span style={{ fontWeight: 600, color: "#10B981" }}>+{b.accrued.toFixed(1)}</span>
-                                <span style={{ color: "#A0AEC0" }}>Taken</span><span style={{ fontWeight: 600, color: "#F59E0B" }}>-{b.taken.toFixed(1)}</span>
-                                <span style={{ color: "#A0AEC0" }}>Balance</span><span style={{ fontWeight: 700, color: b.closing > 0 ? "#0EA5E9" : "#EF4444" }}>{b.closing.toFixed(1)}</span>
-                              </div>
-                            </div>
-                          );
-                        })}
-                        {customLeaveTypes.map(clt => (
-                          <div key={clt.id} style={{ padding: "12px", borderRadius: "8px", border: `1px solid ${clt.color}22`, backgroundColor: "white" }}>
-                            <div style={{ fontSize: "11px", fontWeight: 700, color: clt.color, marginBottom: "8px", display: "flex", alignItems: "center", gap: "5px" }}>
-                              <LeaveIcon name={clt.icon} size={12} color={clt.color} /> {clt.name}
-                            </div>
-                            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "4px", fontSize: "12px" }}>
-                              <span style={{ color: "#A0AEC0" }}>Entitlement</span><span style={{ fontWeight: 600 }}>{clt.entitlementDays.toFixed(1)}</span>
-                              <span style={{ color: "#A0AEC0" }}>Taken</span><span style={{ fontWeight: 600, color: "#F59E0B" }}>0.0</span>
-                              <span style={{ color: "#A0AEC0" }}>Balance</span><span style={{ fontWeight: 700, color: clt.color }}>{clt.entitlementDays.toFixed(1)}</span>
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  </td>
-                </tr>
-              )}
-            </React.Fragment>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  );
-};
-
 // ---- Main Leave Settings Tab ----
 const LeaveSettingsTab = () => {
   const [activeSection, setActiveSection] = useState<"policy" | "custom" | "balances">("policy");
@@ -1215,36 +1114,15 @@ const LeaveSettingsTab = () => {
   const [leaveYearStart, setLeaveYearStart] = useState("January");
   const [leaveTypes, setLeaveTypes] = useState<LeaveTypeConfig[]>(DEFAULT_LEAVE_TYPES);
   const [customLeaveTypes, setCustomLeaveTypes] = useState<CustomLeaveType[]>([]);
-  const [balances, setBalances] = useState<LeaveBalance[]>([]);
-  const [realEmployees, setRealEmployees] = useState<any[]>([]);
-  const [loadingEmployees, setLoadingEmployees] = useState(true);
   const [showCustomModal, setShowCustomModal] = useState(false);
   const [editingLeave, setEditingLeave] = useState<CustomLeaveType | null>(null);
   const [saveSuccess, setSaveSuccess] = useState(false);
   const [saving, setSaving] = useState(false);
 
-  // Fetch real employees on component mount
+  // Load the leave policy on mount. (The Balances section loads live balances itself.)
   useEffect(() => {
-    fetchRealEmployeesForLeave();
     fetchLeavePolicy();
   }, []);
-
-  // Pull the live employee roster and synthesize accrual-based balances so
-  // the Balances tab can render before any explicit policy is saved.
-  const fetchRealEmployeesForLeave = async () => {
-    setLoadingEmployees(true);
-    try {
-      const data = await orgApi.loadEmployees();
-      if (data.success && data.data) {
-        setRealEmployees(data.data);
-        setBalances(generateBalancesFromEmployees(data.data));
-      }
-    } catch (error) {
-      console.error("Error fetching employees for leave:", error);
-    } finally {
-      setLoadingEmployees(false);
-    }
-  };
 
   // Load the full leave-policy list and map it onto our UI models (statutory
   // entries update existing rows, the rest become custom leave entries).
@@ -1489,15 +1367,11 @@ const LeaveSettingsTab = () => {
       {activeSection === "balances" && (
         <div style={cardStyle}>
           <div style={secTitle}><FaCalendarAlt style={{ color: "#0EA5E9" }} /> Employee Leave Balances</div>
-          <p style={{ fontSize: "13px", color: "#718096", marginBottom: "16px" }}>Click any employee row to expand their full leave breakdown. Balance = Opening + Accrued − Taken.</p>
-          {loadingEmployees ? (
-            <div style={{ display: "flex", justifyContent: "center", alignItems: "center", padding: "40px", fontSize: "14px", color: "#718096" }}>
-              <Spinner size="sm" style={{ marginRight: "10px" }} />
-              Loading employee data...
-            </div>
-          ) : (
-            <EmployeeBalancesTable balances={balances} leaveTypes={leaveTypes} customLeaveTypes={customLeaveTypes} />
-          )}
+          <p style={{ fontSize: "13px", color: "#718096", marginBottom: "16px" }}>
+            Live balances, the same as each employee's Leave page. Click a row for the breakdown and adjustment history.
+            Balance = Opening (carried over) + Accrued − Taken ± Adjusted. Use <strong>Adjust</strong> to add, subtract or set a balance, or <strong>Import spreadsheet</strong> for many at once.
+          </p>
+          <LeaveBalancesPanel />
         </div>
       )}
 
