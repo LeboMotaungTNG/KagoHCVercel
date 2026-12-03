@@ -607,10 +607,27 @@ export const payslipDocToMeta = (doc: any): PayslipMeta => {
       deductions,
       ytd: doc.ytd || { gross: 0, tax: 0, net: 0 },
       leaveBalances: [],
-      notes: "This is a computer-generated payslip.",
+      notes: payslipTimeNote(doc),
     },
   } as PayslipMeta;
 };
+
+/** "Time: 168.5 h worked · 2.0 h overtime · Unpaid breaks 5 h 30 m (40 m during overtime)." (same wording as the PDF) */
+function payslipTimeNote(doc: any): string {
+  const base = "This is a computer-generated payslip.";
+  const t = doc?.timeSummary;
+  if (!t || !(Number(t.hoursWorked) > 0)) return base; // payslips from before this change
+  const hm = (minutes: number) => {
+    const m = Math.round(Number(minutes) || 0);
+    return m >= 60 ? `${Math.floor(m / 60)} h ${m % 60} m` : `${m} m`;
+  };
+  const parts = [`${Number(t.hoursWorked).toFixed(1)} h worked`];
+  if (Number(t.overtimeHours) > 0) parts.push(`${Number(t.overtimeHours).toFixed(1)} h overtime`);
+  if (Number(t.breakMinutes) > 0) {
+    parts.push(`Unpaid breaks ${hm(t.breakMinutes)}${Number(t.overtimeBreakMinutes) > 0 ? ` (${hm(t.overtimeBreakMinutes)} during overtime)` : ""}`);
+  }
+  return `Time: ${parts.join(" · ")}. ${base}`;
+}
 
 export const loadLatestPayslipAsync = async (): Promise<PayslipMeta | null> => {
   try {
