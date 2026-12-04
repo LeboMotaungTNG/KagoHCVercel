@@ -49,47 +49,124 @@ function parseCsv(text: string): string[][] {
   return rows.filter(r => r.some(c => c.trim() !== ""));
 }
 
-/** Maps spreadsheet rows to import rows, accepting a few header spellings. */
-function rowsFromCsv(table: string[][]): { rows: LeaveImportRow[]; error?: string } {
-  if (table.length < 2) return { rows: [], error: "The file needs a header row and at least one data row." };
-  const header = table[0].map(h => h.trim().toLowerCase().replace(/[^a-z]/g, ""));
+const normKey = (v: string) => v.trim().toLowerCase().replace(/[^a-z0-9]/g, "");
+const EMPLOYEE_HEADERS = ["employee", "email", "employeeemail", "employeecode", "employeeid", "code"];
+
+export interface ParsedImport {
+  rows: LeaveImportRow[];
+  /** For each row: the spreadsheet row it came from (row 1 = headers). */
+  lines: number[];
+  /** Extra information for the person importing (ignored columns, unchanged values). */
+  notes: string[];
+  error?: string;
+}
+
+/**
+ * Reads either layout:
+ *  • One employee per row, a column per leave type (e.g. "Annual Leave", "Sick Leave").
+ *    A number SETS that balance; "+2" adds, "-1" subtracts; blank = leave it alone.
+ *    Optional "mode" column (set / add / subtract) changes what plain numbers do.
+ *  • One change per row: employee, leaveType, mode, days, reason.
+ */
+function rowsFromCsv(table: string[][], data: LeaveBalancesData | null): ParsedImport {
+  const empty = (error: string): ParsedImport => ({ rows: [], lines: [], notes: [], error });
+  if (table.length < 2) return empty("The file needs a header row and at least one data row.");
+  const rawHeader = table[0].map(h => h.trim());
+  const header = rawHeader.map(normKey);
   const col = (...names: string[]) => header.findIndex(h => names.includes(h));
-  const iEmp = col("employee", "email", "employeeemail", "employeecode", "employeeid", "name");
-  const iType = col("leavetype", "type", "leave");
+  const iType = col("leavetype", "type");
+  let iEmp = col(...EMPLOYEE_HEADERS);
+  if (iEmp < 0) iEmp = col("name", "fullname", "employeename");
   const iMode = col("mode", "action");
-  const iDays = col("days", "amount", "balance");
-  const iReason = col("reason", "note", "notes");
-  if (iEmp < 0 || iType < 0 || iDays < 0) {
-    return { rows: [], error: "The header must include employee, leaveType and days (mode and reason are optional)." };
-  }
-  return {
-    rows: table.slice(1).map(r => ({
+  const iReason = col("reason", "note", "notes", "comment");
+  if (iEmp < 0) return empty("Add an \"employee\" column with each person's email (or employee code).");
+
+  // ── One change per row (the original layout) ──
+  if (iType >= 0) {
+    const iDays = col("days", "amount", "balance");
+    if (iDays < 0) return empty("The file has a leaveType column, so it also needs a days column.");
+    const rows = table.slice(1).map(r => ({
       employee: (r[iEmp] || "").trim(),
       leaveType: (r[iType] || "").trim(),
       mode: iMode >= 0 ? (r[iMode] || "add").trim() || "add" : "add",
       days: (r[iDays] || "").trim(),
       reason: iReason >= 0 ? (r[iReason] || "").trim() : "",
-    })),
+    }));
+    return { rows, lines: rows.map((_, k) => k + 2), notes: [] };
+  }
+
+  // ── One employee per row, a column per leave type ──
+  const types = data?.types || [];
+  const typeFor = (h: string) => {
+    const k = normKey(h);
+    if (!k) return undefined;
+    return types.find(t => normKey(t.type) === k || normKey(t.name) === k)
+      || types.find(t => normKey(t.name).startsWith(k) || k.startsWith(normKey(t.name)));
   };
+  const leaveCols: { index: number; type: { type: string; name: string } }[] = [];
+  const ignored: string[] = [];
+  rawHeader.forEach((h, index) => {
+    if ([iEmp, iMode, iReason].includes(index) || !h) return;
+    const t = typeFor(h);
+    if (t && !leaveCols.some(c => c.type.type === t.type)) leaveCols.push({ index, type: t });
+    else if (!["name", "fullname", "employeename", "department", "position", "jobtitle"].includes(normKey(h))) ignored.push(h);
+  });
+  if (!leaveCols.length) {
+    return empty(`No leave type columns found. Name the columns after your leave types: ${types.map(t => t.name).join(", ") || "e.g. Annual Leave, Sick Leave"}.`);
+  }
+
+  // Current balances, to skip values that wouldn't change anything.
+  const current = new Map<string, LeaveBalanceRow>();
+  (data?.rows || []).forEach(r => {
+    [r.email, r.employeeCode, r.name].filter(Boolean).forEach(k => current.set(String(k).trim().toLowerCase(), r));
+  });
+
+  const rows: LeaveImportRow[] = [];
+  const lines: number[] = [];
+  let unchanged = 0;
+  table.slice(1).forEach((r, k) => {
+    const employee = (r[iEmp] || "").trim();
+    const rowMode = iMode >= 0 ? ((r[iMode] || "").trim().toLowerCase() || "set") : "set";
+    const reason = iReason >= 0 ? (r[iReason] || "").trim() : "";
+    const who = current.get(employee.toLowerCase());
+    leaveCols.forEach(({ index, type }) => {
+      let cell = (r[index] || "").trim().replace(/\s+/g, "");
+      if (!cell) return;
+      let mode = rowMode;
+      if (/^[+−-]/.test(cell)) { mode = cell[0] === "+" ? "add" : "subtract"; cell = cell.slice(1); }
+      if (mode === "set" && who) {
+        const now = who.balances[type.type]?.remaining;
+        if (typeof now === "number" && Math.abs(now - Number(cell.replace(",", "."))) < 1e-9) { unchanged++; return; }
+      }
+      if ((mode === "add" || mode === "subtract") && Number(cell.replace(",", ".")) === 0) { unchanged++; return; }
+      rows.push({ employee, leaveType: type.name, mode, days: cell, reason });
+      lines.push(k + 2);
+    });
+  });
+
+  const notes: string[] = [];
+  if (unchanged) notes.push(`${unchanged} value${unchanged === 1 ? " is" : "s are"} the same as the current balance and will be skipped.`);
+  if (ignored.length) notes.push(`Ignored column${ignored.length === 1 ? "" : "s"} (not a leave type): ${ignored.join(", ")}.`);
+  if (!rows.length) return { rows, lines, notes, error: "Nothing to import: every value matches the current balance, or the cells are blank." };
+  return { rows, lines, notes };
 }
 
-const csvCell = (v: string) => (/[",;\r\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
+const csvCell = (v: unknown) => {
+  const t = String(v ?? "");
+  return /[",\r\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t;
+};
 
+/** Every active employee with their current balances: edit the numbers and upload it back. */
 function downloadTemplate(data: LeaveBalancesData | null) {
-  const first = data?.rows[0];
-  const row = (...cells: string[]) => cells.map(csvCell).join(",");
-  const lines = [
-    "employee,leaveType,mode,days,reason",
-    row(first?.email || "jane@company.co.za", data?.types[0]?.name || "Annual Leave", "set", "15", "Opening balance from previous system"),
-    row(first?.employeeCode || "EMP001", data?.types[1]?.name || "Sick Leave", "add", "2", "Correction"),
-    "",
-    row("# employee = email, employee code or full name. leaveType = the leave type's name."),
-    row("# mode = add, subtract or set (set = make the balance exactly this many days). days in half-day steps."),
-  ];
-  const blob = new Blob(["﻿" + lines.join("\r\n")], { type: "text/csv;charset=utf-8" });
+  const types = data?.types?.length ? data.types : [{ type: "annual", name: "Annual Leave" }, { type: "sick", name: "Sick Leave" }];
+  const header = ["employee", "name", "department", ...types.map(t => t.name), "reason"];
+  const rows = (data?.rows?.length ? data.rows : [{ email: "jane@company.co.za", name: "Jane Doe", department: "", balances: {} } as any])
+    .map((r: LeaveBalanceRow) => [r.email || r.employeeCode, r.name, r.department, ...types.map(t => r.balances[t.type]?.remaining ?? ""), ""]);
+  const text = [header, ...rows].map(r => r.map(csvCell).join(",")).join("\r\n");
+  const blob = new Blob(["﻿" + text], { type: "text/csv;charset=utf-8" });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
-  a.href = url; a.download = "leave-balances-template.csv";
+  a.href = url; a.download = "leave-balances.csv";
   document.body.appendChild(a); a.click(); document.body.removeChild(a);
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
@@ -184,6 +261,8 @@ const AdjustModal: React.FC<{
 const ImportModal: React.FC<{ data: LeaveBalancesData | null; onClose: () => void; onDone: (message: string) => void }> = ({ data, onClose, onDone }) => {
   const fileRef = useRef<HTMLInputElement>(null);
   const [rows, setRows] = useState<LeaveImportRow[]>([]);
+  const [lines, setLines] = useState<number[]>([]);
+  const [notes, setNotes] = useState<string[]>([]);
   const [fileName, setFileName] = useState("");
   const [results, setResults] = useState<LeaveImportResult[] | null>(null);
   const [checked, setChecked] = useState(false);
@@ -191,17 +270,20 @@ const ImportModal: React.FC<{ data: LeaveBalancesData | null; onClose: () => voi
   const [error, setError] = useState("");
 
   const onFile = async (file?: File) => {
-    setResults(null); setChecked(false); setError(""); setRows([]);
+    setResults(null); setChecked(false); setError(""); setRows([]); setLines([]); setNotes([]);
     if (!file) return;
     if (!/\.(csv|txt)$/i.test(file.name)) {
       setError("Please choose a CSV file. In Excel: File ▸ Save As ▸ CSV (comma delimited).");
       return;
     }
     setFileName(file.name);
-    // Lines starting with # are notes (the template has two).
-    const parsed = rowsFromCsv(parseCsv(await file.text()).filter(r => !String(r[0] || "").trim().startsWith("#")));
+    // Lines starting with # are notes.
+    const parsed = rowsFromCsv(parseCsv(await file.text()).filter(r => !String(r[0] || "").trim().startsWith("#")), data);
+    setNotes(parsed.notes);
     if (parsed.error) { setError(parsed.error); return; }
+    if (parsed.rows.length > 2000) { setError(`That's ${parsed.rows.length} changes; import at most 2000 at a time (split the file).`); return; }
     setRows(parsed.rows);
+    setLines(parsed.lines);
   };
 
   const run = async (dryRun: boolean) => {
@@ -209,7 +291,8 @@ const ImportModal: React.FC<{ data: LeaveBalancesData | null; onClose: () => voi
     try {
       const res = await orgApi.importLeaveBalances(rows, dryRun);
       if (!res.success || !res.data) throw new Error(res.message || "The file could not be processed.");
-      setResults(res.data.results);
+      // Point each result at its row in the spreadsheet.
+      setResults(res.data.results.map((r, k) => ({ ...r, line: lines[k] ?? r.line })));
       if (dryRun) setChecked(true);
       else onDone(res.message || "Import finished.");
     } catch (err) {
@@ -223,22 +306,24 @@ const ImportModal: React.FC<{ data: LeaveBalancesData | null; onClose: () => voi
   return (
     <Modal title="Import leave balances" onClose={busy ? () => {} : onClose} width={620}>
       <p style={{ margin: "0 0 10px", fontSize: 13, color: muted }}>
-        One row per change: <strong>employee</strong> (email, employee code or full name), <strong>leaveType</strong> (its name),
-        <strong> mode</strong> (add, subtract or set), <strong>days</strong> (half-day steps) and a <strong>reason</strong>.
-        Every change is recorded in the employee's adjustment history.
+        <strong>One row per employee</strong>, with an <strong>employee</strong> column (email or employee code) and a column for each
+        leave type. A number <strong>sets</strong> that balance; <strong>+2</strong> adds and <strong>-1</strong> subtracts; leave a cell blank to keep it.
+        An optional <strong>reason</strong> column is saved with the changes. The template holds everyone's current balances: edit the numbers and upload it.
+        The older layout (one change per row with a leaveType column) still works.
       </p>
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 12 }}>
-        <button type="button" onClick={() => downloadTemplate(data)} style={btn()}>Download template</button>
+        <button type="button" onClick={() => downloadTemplate(data)} style={btn()}>Download template (current balances)</button>
         <button type="button" onClick={() => fileRef.current?.click()} style={btn()}>{fileName ? "Choose another file" : "Choose CSV file"}</button>
         <input ref={fileRef} type="file" accept=".csv,text/csv,.txt" style={{ display: "none" }}
           onChange={e => { void onFile(e.target.files?.[0]); e.target.value = ""; }} />
-        {fileName && <span style={{ alignSelf: "center", fontSize: 13, color: muted }}>{fileName} · {rows.length} row{rows.length === 1 ? "" : "s"}</span>}
+        {fileName && <span style={{ alignSelf: "center", fontSize: 13, color: muted }}>{fileName} · {rows.length} change{rows.length === 1 ? "" : "s"}</span>}
       </div>
+      {notes.map(n => <p key={n} style={{ margin: "0 0 8px", fontSize: 13, color: muted }}>{n}</p>)}
       {error && <p role="alert" style={{ margin: "0 0 10px", fontSize: 13, color: red, fontWeight: 600 }}>{error}</p>}
       {results && (
         <div style={{ border: `1px solid ${line}`, borderRadius: 10, maxHeight: 260, overflowY: "auto", marginBottom: 12 }}>
-          {results.map(r => (
-            <div key={r.line} style={{ display: "flex", gap: 8, padding: "7px 10px", borderBottom: `1px solid #f2f4f7`, fontSize: 13 }}>
+          {results.map((r, k) => (
+            <div key={k} style={{ display: "flex", gap: 8, padding: "7px 10px", borderBottom: `1px solid #f2f4f7`, fontSize: 13 }}>
               <span style={{ color: r.ok ? green : red, fontWeight: 700, width: 16 }}>{r.ok ? "✓" : "✗"}</span>
               <span style={{ color: muted, width: 52 }}>Row {r.line}</span>
               <span style={{ color: ink }}>{r.message}</span>
@@ -251,7 +336,7 @@ const ImportModal: React.FC<{ data: LeaveBalancesData | null; onClose: () => voi
         <button type="button" onClick={() => void run(true)} disabled={busy || !rows.length} style={btn()}>{busy && !checked ? "Checking…" : "Check file"}</button>
         <button type="button" onClick={() => void run(false)} disabled={busy || !checked || okCount === 0} style={btn(true)}
           title={!checked ? "Check the file first" : undefined}>
-          {busy && checked ? "Importing…" : okCount ? `Import ${okCount} valid row${okCount === 1 ? "" : "s"}` : "Import"}
+          {busy && checked ? "Importing…" : okCount ? `Import ${okCount} valid change${okCount === 1 ? "" : "s"}` : "Import"}
         </button>
       </div>
     </Modal>
