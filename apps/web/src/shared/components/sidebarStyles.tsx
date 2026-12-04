@@ -191,6 +191,17 @@ export const SidebarHoverStyle: React.FC = () => (
     body.vertical-collpsed .kago-sidebar {
       overflow: visible !important;
     }
+    /* The template makes the collapsed sidebar position:absolute, so it scrolled up
+       with the page and disappeared. Keep it pinned like the expanded one (desktop;
+       the mobile menu has its own positioning below 992px). */
+    @media (min-width: 993px) {
+      body.vertical-collpsed .kago-sidebar {
+        position: fixed !important;
+        top: 0 !important;
+        bottom: 0 !important;
+        height: 100vh !important;
+      }
+    }
     body.vertical-collpsed .kago-sidebar .h-100 {
       overflow: visible !important;
     }
