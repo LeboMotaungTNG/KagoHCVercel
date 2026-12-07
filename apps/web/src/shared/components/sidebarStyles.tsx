@@ -280,6 +280,31 @@ export const SidebarHoverStyle: React.FC = () => (
       border-radius: 0 8px 8px 0;
     }
 
+    /* Desktop, minimized: behave like the expanded sidebar — it stays put while the page
+       scrolls, and its own icon list scrolls and stops at the last item. The pop-out
+       sub-menus are position:fixed so the scrolling list doesn't cut them off; with
+       top:auto a fixed box sits where it would normally be (just under its icon), and
+       the negative margin lines it up with the icon instead. */
+    @media (min-width: 993px) {
+      body.vertical-collpsed .kago-sidebar .h-100 {
+        overflow-x: hidden !important;
+        overflow-y: auto !important;
+        overscroll-behavior: contain;
+      }
+      body.vertical-collpsed .kago-sidebar #sidebar-menu {
+        padding-bottom: 24px;
+      }
+      body.vertical-collpsed .kago-sidebar #sidebar-menu > ul > li:hover > .sub-menu {
+        position: fixed !important;
+        left: 70px;
+        top: auto !important;
+        margin-top: -52px !important;
+        max-height: calc(100vh - 24px);
+        overflow-y: auto;
+        z-index: 1100;
+      }
+    }
+
     .kago-page-content {
       min-height: calc(100vh - 70px);
     }
