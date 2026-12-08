@@ -606,23 +606,44 @@ export const PayrollSettingsTab = () => {
       const data  = await orgApi.calculatePayrollRun(runId, payrollSettings);
 
       if (data.success && data.data) {
-        // Backend returns a thin per-employee summary; reshape it into the
-        // PayrollCalculation rows the table here expects.
-        const calculations: PayrollCalculation[] = data.data.employees.map((emp: any) => ({
-          id:            emp.employeeId,
-          payrollRunId:  runId,
-          employeeId:    emp.employeeId,
-          name:          emp.name,
-          position:      emp.position,
-          basicSalary:   emp.grossPay,
-          allowances:    { housing: 0, transport: 0, medical: 0, other: 0, total: 0 },
-          overtime:      { hours: 0, rate: 1.5, amount: 0 },
-          commissions:   0,
-          grossEarnings: emp.grossPay,
-          deductions:    { paye: emp.deductions.paye, uif: emp.deductions.uif, sdl: 0, pension: 0, medicalAid: 0, other: 0, total: emp.totalDeductions },
-          netPay:        emp.netPay,
-          employerCosts: { uif: 0, sdl: 0, skillsLevy: 0, total: 0 },
-        }));
+        // The server sends each employee's hours, rates, pay and allowances (the same
+        // calculation as payslips); reshape them into the rows the table here shows.
+        // Overtime = approved overtime only. `commissions` carries weekend & public-holiday
+        // work, so Basic + Allowances + Overtime + Weekend & holiday = Gross.
+        const n = (v: unknown) => Number(v) || 0;
+        const r2 = (v: number) => Math.round(v * 100) / 100;
+        const calculations: PayrollCalculation[] = data.data.employees.map((emp: any) => {
+          const pay = emp.pay || {}, al = emp.allowances || {};
+          const allowances = {
+            housing: n(al.housing), transport: n(al.transport), medical: n(al.medical),
+            other: r2(n(al.communication) + n(al.other)), total: n(al.total),
+          };
+          const overtime = { hours: r2(n(emp.hours?.overtime)), rate: n(emp.rates?.overtime) || 1.5, amount: n(pay.overtime) };
+          const extraWork = r2(n(pay.weekend) + n(pay.holiday));
+          // Basic = hours worked at the normal rate plus paid leave; if the server didn't send the
+          // breakdown, whatever is left of the gross.
+          const basic = emp.pay
+            ? r2(n(pay.normal) + n(pay.annualLeave) + n(pay.sick))
+            : r2(n(emp.grossPay) - allowances.total - overtime.amount - extraWork);
+          return {
+            id:            emp.employeeId,
+            payrollRunId:  runId,
+            employeeId:    emp.employeeId,
+            name:          emp.name,
+            position:      emp.position,
+            basicSalary:   basic,
+            allowances,
+            overtime,
+            commissions:   extraWork,
+            grossEarnings: n(emp.grossPay),
+            deductions:    { paye: n(emp.deductions?.paye), uif: n(emp.deductions?.uif), sdl: 0, pension: 0, medicalAid: 0, other: 0, total: n(emp.totalDeductions) },
+            netPay:        n(emp.netPay),
+            employerCosts: {
+              uif: n(emp.deductions?.uifEmployer), sdl: n(emp.deductions?.sdl), skillsLevy: n(emp.deductions?.sdl),
+              total: r2(n(emp.deductions?.uifEmployer) + n(emp.deductions?.sdl)),
+            },
+          };
+        });
 
         setPayrollCalculations(calculations);
         setActivePayrollRun({
@@ -789,8 +810,9 @@ export const PayrollSettingsTab = () => {
                 <h6 className="fw-bold mb-3">Payroll Line Items</h6>
                 <div className="table-responsive rounded-3 border" style={{ maxHeight: "350px", overflowY: "auto" }}>
                   <Table hover striped size="sm" className="align-middle mb-0 bg-white">
-                    <thead className="bg-light sticky-top"><tr><th style={styleTh}>Employee</th><th style={styleTh} className="text-end">Basic</th><th style={styleTh} className="text-end">Allowances</th><th style={styleTh} className="text-end">Overtime</th><th style={styleTh} className="text-end">Gross</th><th style={styleTh} className="text-end">PAYE</th><th style={styleTh} className="text-end">UIF</th><th style={styleTh} className="text-end text-success">Net Pay</th></tr></thead>
-                    <tbody>{payrollCalculations.map((calc) => { const emp = realEmployees.find(e => e._id === calc.employeeId); const ex = emp ? detectExceptions(calc, emp) : []; return (<tr key={calc.id} className={ex.length > 0 ? "table-warning" : ""}><td style={styleTd}><div><span className="d-block fw-bold">{calc.name || calc.employeeId}</span><span className="text-muted small">{calc.position}</span></div></td><td style={styleTd} className="text-end">R {calc.basicSalary.toLocaleString()}</td><td style={styleTd} className="text-end">R {calc.allowances.total.toLocaleString()}</td><td style={styleTd} className="text-end">R {calc.overtime.amount.toLocaleString()}</td><td style={styleTd} className="text-end fw-bold">R {calc.grossEarnings.toLocaleString()}</td><td style={styleTd} className="text-end">R {calc.deductions.paye.toLocaleString()}</td><td style={styleTd} className="text-end">R {calc.deductions.uif.toLocaleString()}</td><td style={styleTd} className="text-end fw-bold text-success">R {calc.netPay.toLocaleString()}</td></tr>); })}</tbody>
+                    <thead className="bg-light sticky-top"><tr><th style={styleTh}>Employee</th><th style={styleTh} className="text-end">Basic</th><th style={styleTh} className="text-end">Allowances</th><th style={styleTh} className="text-end">Overtime</th><th style={styleTh} className="text-end">Weekend &amp; holiday</th><th style={styleTh} className="text-end">Gross</th><th style={styleTh} className="text-end">PAYE</th><th style={styleTh} className="text-end">UIF</th><th style={styleTh} className="text-end text-success">Net Pay</th></tr></thead>
+                    <tbody>{payrollCalculations.map((calc) => { const emp = realEmployees.find(e => e._id === calc.employeeId); const ex = emp ? detectExceptions(calc, emp) : []; return (<tr key={calc.id} className={ex.length > 0 ? "table-warning" : ""}><td style={styleTd}><div><span className="d-block fw-bold">{calc.name || calc.employeeId}</span><span className="text-muted small">{calc.position}</span></div></td><td style={styleTd} className="text-end">R {calc.basicSalary.toLocaleString()}</td><td style={styleTd} className="text-end">R {calc.allowances.total.toLocaleString()}</td><td style={styleTd} className="text-end">{calc.overtime.amount > 0 ? <>R {calc.overtime.amount.toLocaleString()}<span className="d-block text-muted small">{calc.overtime.hours} h × {calc.overtime.rate}</span></> : <span className="text-muted">—</span>}</td><td style={styleTd} className="text-end">{calc.commissions > 0 ? `R ${calc.commissions.toLocaleString()}` : <span className="text-muted">—</span>}</td><td style={styleTd} className="text-end fw-bold">R {calc.grossEarnings.toLocaleString()}</td><td style={styleTd} className="text-end">R {calc.deductions.paye.toLocaleString()}</td><td style={styleTd} className="text-end">R {calc.deductions.uif.toLocaleString()}</td><td style={styleTd} className="text-end fw-bold text-success">R {calc.netPay.toLocaleString()}</td></tr>); })}</tbody>
+                    <tfoot className="bg-light fw-bold">{(() => { const sum = (f: (c: PayrollCalculation) => number) => Math.round(payrollCalculations.reduce((s, c) => s + f(c), 0) * 100) / 100; const otHours = sum(c => c.overtime.hours); return (<tr><td style={styleTd}>Total</td><td style={styleTd} className="text-end">R {sum(c => c.basicSalary).toLocaleString()}</td><td style={styleTd} className="text-end">R {sum(c => c.allowances.total).toLocaleString()}</td><td style={styleTd} className="text-end">R {sum(c => c.overtime.amount).toLocaleString()}{otHours > 0 && <span className="d-block text-muted small fw-normal">{otHours} h approved</span>}</td><td style={styleTd} className="text-end">R {sum(c => c.commissions).toLocaleString()}</td><td style={styleTd} className="text-end">R {sum(c => c.grossEarnings).toLocaleString()}</td><td style={styleTd} className="text-end">R {sum(c => c.deductions.paye).toLocaleString()}</td><td style={styleTd} className="text-end">R {sum(c => c.deductions.uif).toLocaleString()}</td><td style={styleTd} className="text-end text-success">R {sum(c => c.netPay).toLocaleString()}</td></tr>); })()}</tfoot>
                   </Table>
                 </div>
               </div>

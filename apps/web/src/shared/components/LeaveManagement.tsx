@@ -23,6 +23,8 @@ import {
   hasActiveFilters,
   STATUS_LABELS,
   canReviewLeave,
+  isManagerReviewStatus,
+  isHrReviewStatus,
   leaveReviewStageForRole,
   leaveApiMessage,
   unwrapLeaveRows,
@@ -322,7 +324,26 @@ export function LeaveManagement({ accent = C.primary, canReview = true, reviewSt
     } catch { navigate("/"); }
   }, [navigate, reviewStage]);
 
-  const approveLabel = stage === "manager" ? "Send to HR" : "Approve";
+  // What this user may act on, from the server: their role plus any active delegation
+  // (e.g. covering for HR while they're away). Until it loads, the page's stage decides.
+  const [reviewScope, setReviewScope] = useState<{ manager: boolean; hr: boolean; finalApproval: boolean; delegations: { delegatorName: string; authority: string; endDate?: string }[] } | null>(null);
+  useEffect(() => {
+    const token = localStorage.getItem("token");
+    if (!token) return;
+    fetch(`${API_URL}/leave/review-scope`, { headers: { Authorization: `Bearer ${token}` } })
+      .then(r => (r.ok ? r.json() : null))
+      .then(d => { if (d?.data) setReviewScope(d.data); })
+      .catch(() => { /* keep the stage-based rule */ });
+  }, []);
+  const canActOn = (status: string): boolean => {
+    if (!canReview) return false;
+    if (!reviewScope) return canReviewLeave(status, stage);
+    return (isManagerReviewStatus(status) && reviewScope.manager) || (isHrReviewStatus(status) && reviewScope.hr);
+  };
+  // Awaiting the manager: a manager (or their delegate) sends it on to HR; HR, admins and
+  // the owner approve it outright. Awaiting HR: approval is final.
+  const approveLabelFor = (status: string): string =>
+    isManagerReviewStatus(status) && !(reviewScope ? reviewScope.finalApproval : stage === "hr") ? "Send to HR" : "Approve";
   const canCancel = role === "owner" || role === "admin";
 
   const card: React.CSSProperties = { background: "#fff", borderRadius: 16, border: "1px solid #e4e7ec" };
@@ -362,7 +383,8 @@ export function LeaveManagement({ accent = C.primary, canReview = true, reviewSt
     try {
       if (!silent) setLoading(true);
       const token = localStorage.getItem("token");
-      const response = await fetch(`${API_URL}/leave?limit=100&page=1`, {
+      // scope=review: also the requests this person covers under an active delegation.
+      const response = await fetch(`${API_URL}/leave?limit=100&page=1&scope=review`, {
         headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
       });
       const data = await response.json();
@@ -533,6 +555,17 @@ export function LeaveManagement({ accent = C.primary, canReview = true, reviewSt
         document.body,
       )}
 
+      {!!reviewScope?.delegations?.length && (
+        <div style={{ marginBottom: 16, padding: "10px 14px", borderRadius: 12, background: "#eff8ff", border: "1px solid #b2ddff", color: "#175cd3", fontSize: 13 }}>
+          {reviewScope.delegations.map((d, i) => (
+            <div key={i}>
+              You're covering for <strong>{d.delegatorName || "a colleague"}</strong> ({d.authority === "hr" ? "HR approvals" : "team approvals"})
+              {d.endDate ? ` until ${formatDate(d.endDate)}` : ""}.
+            </div>
+          ))}
+        </div>
+      )}
+
       <StatCards stats={stats}/>
 
       {/* Filters */}
@@ -641,9 +674,9 @@ export function LeaveManagement({ accent = C.primary, canReview = true, reviewSt
                   <td style={{ padding: "12px 16px" }}>
                     <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
                       <ActionBtn icon={<Ic.Eye/>}   label="View"    onClick={() => setSelectedLeave(leave)}/>
-                      {canReview && canReviewLeave(leave.status, stage) && (
+                      {canActOn(leave.status) && (
                         <>
-                          <ActionBtn icon={<Ic.Check/>} label={approveLabel} color="#10b981" disabled={approving} onClick={() => approveLeave(leave)}/>
+                          <ActionBtn icon={<Ic.Check/>} label={approveLabelFor(leave.status)} color="#10b981" disabled={approving} onClick={() => approveLeave(leave)}/>
                           <ActionBtn icon={<Ic.X/>}     label="Reject"  color="#ef4444" onClick={() => openRejectModal(leave)}/>
                         </>
                       )}
@@ -693,8 +726,8 @@ export function LeaveManagement({ accent = C.primary, canReview = true, reviewSt
           onReject={openRejectModal}
           approving={approving}
           getLabel={labelFor}
-          canAct={!!canReview && canReviewLeave(selectedLeave.status, stage)}
-          approveLabel={approveLabel}
+          canAct={canActOn(selectedLeave.status)}
+          approveLabel={approveLabelFor(selectedLeave.status)}
         />
       )}
       {rejectTarget && (
