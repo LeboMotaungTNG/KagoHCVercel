@@ -562,7 +562,7 @@ export const payslipDocToMeta = (doc: any): PayslipMeta => {
     line("Medical Allowance", doc.allowances?.medical),
     // Only shown when there is something to show.
     ...(otherAllowances ? [line("Other Allowances", otherAllowances)] : []),
-    ...(overtime ? [line(`Overtime (${Number(doc.overtime?.hours) || 0} h)`, overtime)] : []),
+    ...(overtime ? [line(`Overtime (${Math.round((Number(doc.overtime?.hours) || 0) * 100) / 100} h)`, overtime)] : []),
     ...(extraWork ? [line("Weekend & Public Holiday Work", extraWork)] : []),
   ];
   const deductions = [
