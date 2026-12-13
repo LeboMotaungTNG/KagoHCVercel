@@ -194,15 +194,11 @@ export const createPayrollRun = (period: string, frequency: string, start: strin
     frequency:   frequency.toLowerCase(),
   });
 
-export const calculatePayrollRun = (runId: string, settings: PayrollSettings) =>
-  send<any>(`/payroll/runs/${runId}/calculate`, "POST", {
-    overtimeRate: parseFloat(settings.overtimeRate),
-    weekendRate:  parseFloat(settings.weekendRate),
-    holidayRate:  parseFloat(settings.holidayRate),
-    uifRate:      parseFloat(settings.uifRate) / 100,
-    sdlRate:      parseFloat(settings.sdlRate) / 100,
-    payeEnabled:  settings.payeEnabled,
-  });
+// The server calculates with the SAVED settings (rates from Organisation settings ▸
+// Overtime, PAYE from Payroll settings), so nothing is sent — unsaved edits on the
+// screen can't change what the run pays. `_settings` is kept for existing callers.
+export const calculatePayrollRun = (runId: string, _settings?: PayrollSettings) =>
+  send<any>(`/payroll/runs/${runId}/calculate`, "POST", {});
 
 /* ── Overtime ────────────────────────────────────────────────────── */
 
