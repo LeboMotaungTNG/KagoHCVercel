@@ -14,6 +14,7 @@ import { STATUS_LABELS } from "../../shared/utils/LeaveUtils";
 import { Users } from "lucide-react";
 import { PageHero } from "./managerUi";
 import { canOnboardEmployees } from "../../shared/utils/onboardingAccess";
+import EmployeeExitPanel, { EXIT_TYPE_LABELS } from "../../shared/components/EmployeeExitPanel";
 
 // --- Types (previously from admin/employee-profile.types) --------------------
 
@@ -271,6 +272,11 @@ interface Employee {
   department: string;
   employmentType: string;
   status: string;
+  /** Set when they've left (status "terminated"). */
+  exitType?: string;
+  terminationDate?: string;
+  terminationReason?: string;
+  retainUntil?: string;
   startDate: string;
   workLocation: string;
   bankName: string;
@@ -411,7 +417,12 @@ const mapRawEmployee = (raw: any): Employee => {
     position: raw?.position || raw?.jobTitle || raw?.job_title || raw?.designation || raw?.employment_details?.position || raw?.employment_details?.jobTitle || raw?.roles?.[0]?.name || "",
     department: deptName(raw?.department) || deptName(raw?.departmentId) || raw?.departmentName || deptName(raw?.employment_details?.department),
     employmentType: raw?.employmentType || raw?.employment_type || raw?.employment_details?.employment_type || raw?.roles?.[0]?.type || "",
-    status: raw?.status || raw?.employment_details?.employment_status || "active",
+    // The server's field is employmentStatus ("status" doesn't exist, so every profile showed Active).
+    status: raw?.employmentStatus || raw?.status || raw?.employment_details?.employment_status || "active",
+    exitType: raw?.exitType || "",
+    terminationDate: raw?.terminationDate || "",
+    terminationReason: raw?.terminationReason || "",
+    retainUntil: raw?.retainUntil || "",
     startDate: isoDate(raw?.startDate || raw?.hireDate || raw?.hire_date || raw?.employment_details?.hire_date),
     workLocation: raw?.workLocation || raw?.work_location || raw?.employment_details?.work_location || "",
     bankName: raw?.bankName || raw?.banking_details?.bank_name || "",
@@ -518,8 +529,10 @@ function EmployeeProfileContent() {
       'inactive': 'Inactive', 
       'on_leave': 'On Leave', 
       'terminated': 'Terminated', 
-      'suspended': 'Suspended' 
+      'suspended': 'Suspended'
     };
+    // A leaver shows why they left: "Resigned", "Retired"...
+    if (status === 'terminated' && employee.exitType) return EXIT_TYPE_LABELS[employee.exitType] || 'Left';
     return m[status] || status;
   };
 
@@ -1458,6 +1471,33 @@ function EmployeeProfileContent() {
                             </p>
                           </div>
                         </div>
+
+                        {employee.id && (
+                          <EmployeeExitPanel
+                            employeeId={employee.id}
+                            employeeName={employee.fullName}
+                            info={{
+                              employmentStatus: employee.status,
+                              exitType: employee.exitType,
+                              terminationDate: employee.terminationDate,
+                              terminationReason: employee.terminationReason,
+                              retainUntil: employee.retainUntil,
+                            }}
+                            onChanged={(updated, message) => {
+                              setEmployee(prev => ({
+                                ...prev,
+                                status: updated?.employmentStatus || prev.status,
+                                exitType: updated?.exitType || "",
+                                terminationDate: updated?.terminationDate || "",
+                                terminationReason: updated?.terminationReason || "",
+                                retainUntil: updated?.retainUntil || "",
+                              }));
+                              showAlert(message, 'success');
+                              loadAllEmployees();
+                            }}
+                            onError={(message) => showAlert(message, 'error')}
+                          />
+                        )}
 
                         {/* Social Media Links */}
                         <div style={{ display: "flex", alignItems: "center", gap: 8 }}>

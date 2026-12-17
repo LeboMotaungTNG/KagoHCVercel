@@ -5,6 +5,7 @@ import { API_URL, C } from "../../shared/utils/employee";
 import { Users } from "lucide-react";
 import { PageHero, PerformancePage, SectionCard, StatTile, perfBtnHero, mgrSearch, mgrInput } from "./managerUi";
 import { canOnboardEmployees } from "../../shared/utils/onboardingAccess";
+import { EXIT_TYPE_LABELS } from "../../shared/components/EmployeeExitPanel";
 
 const getToken = () => localStorage.getItem("token") || "";
 
@@ -17,7 +18,13 @@ function initials(first: string, last: string) {
 interface Employee {
   _id: string; employeeId: string; firstName: string; lastName: string;
   email: string; department: any; position: string; status: string; onPayroll: boolean;
+  employmentStatus?: string; exitType?: string; terminationDate?: string; retainUntil?: string;
 }
+
+const STATUS_LABELS: Record<string, string> = { active: "Active", on_leave: "On leave", suspended: "Suspended", terminated: "Left" };
+const statusOf = (e: Employee) => e.employmentStatus || e.status || "active";
+const shortDay = (iso?: string) =>
+  iso ? new Date(iso).toLocaleDateString("en-ZA", { timeZone: "Africa/Johannesburg", day: "numeric", month: "short", year: "numeric" }) : "";
 
 export interface EmployeesContentProps {
   departmentOnly?: string;
@@ -30,6 +37,8 @@ export function EmployeesContent({ departmentOnly, readOnly = false }: Employees
   const [employees, setEmployees] = useState<Employee[]>([]);
   const [loading, setLoading]     = useState(true);
   const [error, setError]         = useState<string|null>(null);
+  // Current staff, or people who have left (their records are kept for 5 years).
+  const [showLeavers, setShowLeavers] = useState(false);
 
   useEffect(() => {
     const t = getToken(); const u = localStorage.getItem("user");
@@ -39,7 +48,7 @@ export function EmployeesContent({ departmentOnly, readOnly = false }: Employees
   const fetchEmployees = useCallback(async () => {
     setLoading(true); setError(null);
     try {
-      const res  = await fetch(`${API_URL}/employees`, { headers: { Authorization: `Bearer ${getToken()}` } });
+      const res  = await fetch(`${API_URL}/employees${showLeavers ? "?status=left" : ""}`, { headers: { Authorization: `Bearer ${getToken()}` } });
       const data = await res.json();
       if (!res.ok) throw new Error(data.message || `${res.status}`);
       const arr = Array.isArray(data?.data?.data) ? data.data.data : Array.isArray(data?.data) ? data.data : [];
@@ -49,7 +58,7 @@ export function EmployeesContent({ departmentOnly, readOnly = false }: Employees
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [showLeavers]);
 
   useEffect(() => { fetchEmployees(); }, [fetchEmployees]);
 
@@ -68,7 +77,7 @@ export function EmployeesContent({ departmentOnly, readOnly = false }: Employees
   const stats = {
     total:    departmentEmployees.length,
     depts:    new Set(departmentEmployees.map(getDept)).size,
-    active:   departmentEmployees.filter(e => e.status === "active").length,
+    active:   departmentEmployees.filter(e => statusOf(e) === "active").length,
     onPayroll:departmentEmployees.filter(e => e.onPayroll === true).length,
   };
 
@@ -103,11 +112,29 @@ export function EmployeesContent({ departmentOnly, readOnly = false }: Employees
         ))}
       </div>
 
-      <SectionCard title="Employee Directory" actions={
-        <div style={mgrSearch}>
-          <input type="text" placeholder="Search employees" value={search} onChange={e => setSearch(e.target.value)} style={mgrInput} />
+      <SectionCard title={showLeavers ? "Former Employees" : "Employee Directory"} actions={
+        <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+          {!departmentOnly && (
+            <div role="tablist" style={{ display: "inline-flex", border: "1px solid #d0d5dd", borderRadius: 8, overflow: "hidden" }}>
+              {[{ v: false, t: "Current" }, { v: true, t: "Former" }].map(o => (
+                <button key={o.t} type="button" role="tab" aria-selected={showLeavers === o.v} onClick={() => setShowLeavers(o.v)}
+                  style={{ padding: "6px 14px", fontSize: 13, fontWeight: 600, border: "none", cursor: "pointer",
+                    background: showLeavers === o.v ? C.primary : "#fff", color: showLeavers === o.v ? "#fff" : "#344054" }}>
+                  {o.t}
+                </button>
+              ))}
+            </div>
+          )}
+          <div style={mgrSearch}>
+            <input type="text" placeholder="Search employees" value={search} onChange={e => setSearch(e.target.value)} style={mgrInput} />
+          </div>
         </div>
       }>
+        {showLeavers && (
+          <p className="small mb-2" style={{ color: C.muted }}>
+            People who have left. Their records are kept for 5 years after their last day and can't be deleted before then.
+          </p>
+        )}
         <p className="small mb-3" style={{ color: C.muted }}>Showing {filtered.length} of {departmentEmployees.length}</p>
         {error && <div style={{ padding: "12px 16px", marginBottom: 16, borderRadius: 8, background: "#fef2f2", border: "1px solid #fca5a5", color: "#dc2626", fontSize: 14 }}>{error}</div>}
 
@@ -150,10 +177,18 @@ export function EmployeesContent({ departmentOnly, readOnly = false }: Employees
                     <td style={{ padding: "12px 16px", fontSize: 14, color: "#667085" }}>{emp.position || "?"}</td>
                     <td style={{ padding: "12px 16px" }}>
                       <span style={{ display: "inline-block", padding: "2px 10px", borderRadius: 20, fontSize: 12, fontWeight: 600,
-                        background: emp.status === "active" ? "#ecfdf3" : "#fef3c7",
-                        color: emp.status === "active" ? "#027a48" : "#d97706" }}>
-                        {emp.status || "inactive"}
+                        background: statusOf(emp) === "active" ? "#ecfdf3" : statusOf(emp) === "terminated" ? "#fef3f2" : "#fef3c7",
+                        color: statusOf(emp) === "active" ? "#027a48" : statusOf(emp) === "terminated" ? "#b42318" : "#d97706" }}>
+                        {statusOf(emp) === "terminated"
+                          ? EXIT_TYPE_LABELS[emp.exitType || ""] || "Left"
+                          : STATUS_LABELS[statusOf(emp)] || statusOf(emp)}
                       </span>
+                      {statusOf(emp) === "terminated" && (
+                        <div style={{ fontSize: 11, color: "#98a2b3", marginTop: 4 }}>
+                          {emp.terminationDate ? `Last day ${shortDay(emp.terminationDate)}` : ""}
+                          {emp.retainUntil ? ` · kept until ${shortDay(emp.retainUntil)}` : ""}
+                        </div>
+                      )}
                     </td>
                     <td style={{ padding: "12px 16px" }}>
                       {!readOnly && <button onClick={() => navigate(`/manager/profile?id=${emp._id}`)}
