@@ -21,7 +21,8 @@ const employeeRecordId = (row: any) => String(row?._id || row?.id || row?.employ
 
 export const EmployeesPage = () => {
   const navigate = useNavigate();
-  const [search, setSearch]           = useState("");
+  const [search, setSearch] = useState("");
+  const [statusFilter, setStatusFilter] = useState<"all" | "active" | "terminated">("all");
   const [employees, setEmployees]     = useState<any[]>([]);
   const [loadingData, setLoadingData] = useState(true);
   const [fetchError, setFetchError]   = useState("");
@@ -133,6 +134,12 @@ export const EmployeesPage = () => {
   ];
 
   const filteredEmployees = employees.filter((item) => {
+    const status = String(item?.employmentStatus || item?.status || "active").toLowerCase();
+
+    if (statusFilter !== "all" && status !== statusFilter) {
+      return false;
+    }
+
     if (!search) return true;
     return [item?.firstName, item?.lastName, item?.departmentId?.name, item?.department, item?.email, item?.position, item?.jobTitle].some(
       (field) => field?.toLowerCase().includes(search.toLowerCase())
@@ -160,6 +167,23 @@ export const EmployeesPage = () => {
         <SectionCard>
           <div className="w-100 mb-3 d-flex justify-content-between align-items-center flex-wrap gap-2">
             <SearchInput Title="Search employees" search={search} setSearch={setSearch} />
+            <select
+              aria-label="Filter employees by status"
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value as "all" | "active" | "terminated")}
+              style={{
+                padding: "10px 12px",
+                borderRadius: 8,
+                border: `1px solid ${C.line}`,
+                background: C.surface,
+                color: C.ink,
+                fontSize: 14,
+              }}
+            >
+              <option value="all">All Employees</option>
+              <option value="active">Active Employees</option>
+              <option value="terminated">Terminated Employees</option>
+            </select>
           </div>
           {loadingData ? (
             <div className="d-flex justify-content-center align-items-center py-5">
