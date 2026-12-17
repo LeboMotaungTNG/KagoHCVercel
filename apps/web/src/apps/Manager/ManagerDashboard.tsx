@@ -20,8 +20,9 @@ import {
 } from "../../shared/utils/employee";
 import { PageHero } from "../employee/src/components/PerformanceUI";
 import MyClockCard from "../../shared/components/MyClockCard";
+import { CompanyNotices } from "../../shared/components/CompanyNotices";
 import { isManagerReviewStatus, leaveApiMessage } from "../../shared/utils/LeaveUtils";
-import { canOnboardEmployees } from "../../shared/utils/onboardingAccess";
+import { canOnboardEmployees, currentAppRole } from "../../shared/utils/onboardingAccess";
 
 const token = () => localStorage.getItem("token") || "";
 
@@ -433,42 +434,6 @@ const TeamRosterCard: React.FC<{ roster: any[]; loading: boolean }> = ({ roster,
   );
 };
 
-/* ─── Quick actions ──────────────────────────────────────────────────────── */
-const QuickActionsCard: React.FC = () => {
-  const navigate = useNavigate();
-  const actions = [
-    // Onboarding is for the owner, admins and HR only.
-    ...(canOnboardEmployees() ? [{ label: "Add Employee",   path: "/manager/manage-employees", icon: <Plus size={18} />,     bg: C.coralBg,  color: C.coral  }] : []),
-    { label: "All Employees",  path: "/manager/employees",        icon: <Users size={18} />,    bg: C.blueBg,   color: C.blue   },
-    { label: "Clock in",       path: "/manager/my-attendance",    icon: <Clock size={18} />,    bg: C.greenBg,  color: C.green  },
-    { label: "Team attendance", path: "/manager/attendance",      icon: <Clock size={18} />,    bg: C.blueBg,   color: C.blue   },
-    { label: "Request leave",  path: "/manager/my-leave",         icon: <Calendar size={18} />, bg: C.warnBg,   color: C.amber  },
-    { label: "Team leave",     path: "/manager/leave-requests",   icon: <Calendar size={18} />, bg: C.blueBg,   color: C.blue   },
-    { label: "Payroll",        path: "/manager/payroll",          icon: <Target size={18} />,   bg: C.purpleBg, color: C.purple },
-    { label: "Self-review",    path: "/manager/my-performance/self-review", icon: <TrendingUp size={18} />, bg: C.coralBg, color: C.coral },
-    { label: "Emp. Profile",   path: "/manager/profile",          icon: <Star size={18} />,     bg: "#f1f5f9",  color: C.muted  },
-  ];
-  return (
-    <Card>
-      <SectionHead title="Quick navigation" subtitle="Jump to any section" />
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 10 }}>
-        {actions.map(a => (
-          <button
-            key={a.label}
-            onClick={() => navigate(a.path)}
-            style={{ padding: "14px 10px", borderRadius: R.lg, border: `1px solid ${C.line}`, background: C.surface, cursor: "pointer", display: "flex", flexDirection: "column", alignItems: "center", gap: 8, transition: "all .15s" }}
-            onMouseEnter={e => { e.currentTarget.style.background = a.bg; e.currentTarget.style.borderColor = a.color; e.currentTarget.style.transform = "translateY(-2px)"; e.currentTarget.style.boxShadow = SHADOW_L; }}
-            onMouseLeave={e => { e.currentTarget.style.background = C.surface; e.currentTarget.style.borderColor = C.line; e.currentTarget.style.transform = ""; e.currentTarget.style.boxShadow = ""; }}
-          >
-            <IconBubble bg={a.bg} color={a.color} size={38}>{a.icon}</IconBubble>
-            <span style={{ fontSize: 12, fontWeight: 600, color: C.ink, textAlign: "center", lineHeight: 1.3 }}>{a.label}</span>
-          </button>
-        ))}
-      </div>
-    </Card>
-  );
-};
-
 /* ─── AI assistant (same as employee) ───────────────────────────────────── */
 const MANAGER_PROMPTS = [
   "How do I export an attendance report?",
@@ -511,6 +476,7 @@ const AIAssistantCard: React.FC = () => {
 
 /* ─── Main component ─────────────────────────────────────────────────────── */
 const ManagerDashboard: React.FC = () => {
+  const canSeePayroll = ["hr", "hr_manager"].includes(currentAppRole());
   const navigate = useNavigate();
   const [counts, setCounts]               = useState({ employees: 0, pendingLeave: 0, presentToday: 0, onPayroll: 0 });
   const [leaveRequests, setLeaveRequests] = useState<LeaveReq[]>([]);
@@ -653,11 +619,18 @@ const ManagerDashboard: React.FC = () => {
 
         <MyClockCard historyTo="/manager/my-attendance" />
 
+        <div className="mgr-row">
+          <Card><CompanyNotices /></Card>
+        </div>
+
         <div className="mgr-kpi">
           <StatTile label="Total Employees" value={loading ? "…" : counts.employees}    sub="In your team"          icon={<Users size={20} />}    iconBg={C.blueBg}   iconColor={C.blue}   onClick={() => navigate("/manager/employees")}     />
           <StatTile label="Present Today"   value={loading ? "…" : counts.presentToday} sub={`${presentPct}% rate`} icon={<Clock size={20} />}    iconBg={C.greenBg}  iconColor={C.green}  delta={{ up: presentPct >= 75, text: `${presentPct}%` }} onClick={() => navigate("/manager/attendance")}    />
           <StatTile label="Pending Leave"   value={loading ? "…" : counts.pendingLeave} sub="Awaiting manager review"     icon={<Calendar size={20} />} iconBg={C.warnBg}   iconColor={C.amber}  onClick={() => navigate("/manager/leave-requests")} />
+          {/* Payroll is for HR (and the owner / payroll officers), not managers or admins. */}
+          {canSeePayroll && (
           <StatTile label="On Payroll"      value={loading ? "…" : counts.onPayroll}    sub="Active employees"      icon={<Target size={20} />}   iconBg={C.purpleBg} iconColor={C.purple} onClick={() => navigate("/manager/payroll")}       />
+          )}
         </div>
 
         <div className="mgr-row mgr-pair">
@@ -674,8 +647,7 @@ const ManagerDashboard: React.FC = () => {
           <TeamRosterCard roster={roster} loading={rosterLoading} />
         </div>
 
-        <div className="mgr-row mgr-bot">
-          <QuickActionsCard />
+        <div className="mgr-row">
           <AIAssistantCard />
         </div>
 

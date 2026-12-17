@@ -15,6 +15,10 @@ const DELEGABLE_ROLES: Record<string, string[]> = {
   payroll_officer: ["payroll_officer"],
 };
 const myDelegableRoles = () => DELEGABLE_ROLES[currentAppRole()] || ["line_manager"];
+/** Ticked by default: every approval authority you hold (payroll only when chosen). */
+const defaultDelegatedRoles = () => myDelegableRoles().filter((r) => r !== "payroll_officer");
+const ROLE_LABELS: Record<string, string> = { line_manager: "Team (manager) approvals", hr_manager: "HR approvals", payroll_officer: "Payroll" };
+const API_URL = import.meta.env.VITE_API_URL || "https://employee-evaluation-kago-e63baae4d822.herokuapp.com/api/v1";
 
 interface DelegationFormProps {
   onSuccess?: () => void;
@@ -34,8 +38,9 @@ const DelegationForm: React.FC<DelegationFormProps> = ({ onSuccess, onCancel }) 
     endDate: "",
     reason: "",
     scope: {
-      roles: [myDelegableRoles()[0]] as string[],
-      leaveTypes: ["annual", "sick", "compassionate"] as string[],
+      roles: defaultDelegatedRoles() as string[],
+      // Empty = every leave type, including ones the company adds later.
+      leaveTypes: [] as string[],
     },
   });
 
@@ -55,6 +60,24 @@ const DelegationForm: React.FC<DelegationFormProps> = ({ onSuccess, onCancel }) 
       delegateEmail: delegate.email || "",
     }));
   };
+
+  // The company's real leave types (custom ones included), for limiting the delegation.
+  const [leaveTypeOptions, setLeaveTypeOptions] = useState<{ type: string; name: string }[]>([
+    { type: "annual", name: "Annual" }, { type: "sick", name: "Sick" },
+    { type: "compassionate", name: "Compassionate" }, { type: "family_responsibility", name: "Family responsibility" },
+  ]);
+  useEffect(() => {
+    const token = localStorage.getItem("token");
+    fetch(`${API_URL}/leave/types`, { headers: { Authorization: `Bearer ${token}` } })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (Array.isArray(d?.data) && d.data.length) {
+          setLeaveTypeOptions(d.data.filter((t: any) => t?.type).map((t: any) => ({ type: String(t.type), name: String(t.name || t.type).replace(/_/g, " ") })));
+        }
+      })
+      .catch(() => { /* keep the built-in list */ });
+  }, []);
+  const allLeaveTypes = formData.scope.leaveTypes.length === 0;
 
   const toggleScope = (type: "roles" | "leaveTypes", value: string) => {
     setFormData((current) => {
@@ -144,23 +167,38 @@ const DelegationForm: React.FC<DelegationFormProps> = ({ onSuccess, onCancel }) 
           />
         </label>
         <div>
-          <span style={labelStyle}>Roles</span>
+          <span style={labelStyle}>Approvals they can make for you</span>
           <div style={{ display: "flex", flexWrap: "wrap", gap: 10 }}>
             {myDelegableRoles().map((role) => (
               <label key={role} style={{ display: "inline-flex", gap: 6, fontSize: 13, color: C.text, cursor: "pointer" }}>
                 <input type="checkbox" checked={formData.scope.roles.includes(role)} onChange={() => toggleScope("roles", role)} />
-                {role.replace(/_/g, " ")}
+                {ROLE_LABELS[role] || role.replace(/_/g, " ")}
               </label>
             ))}
           </div>
+          {!formData.scope.roles.includes("hr_manager") && myDelegableRoles().includes("hr_manager") && (
+            <div style={{ fontSize: 12, color: C.muted, marginTop: 6 }}>Without "HR approvals", they can't approve or reject requests waiting for HR.</div>
+          )}
         </div>
         <div>
           <span style={labelStyle}>Leave types</span>
           <div style={{ display: "flex", flexWrap: "wrap", gap: 10 }}>
-            {["annual", "sick", "compassionate", "family_responsibility"].map((type) => (
+            <label style={{ display: "inline-flex", gap: 6, fontSize: 13, color: C.text, cursor: "pointer", fontWeight: 600 }}>
+              <input
+                type="checkbox"
+                checked={allLeaveTypes}
+                onChange={() => setFormData((current) => ({
+                  ...current,
+                  // Unticking "All" starts from every type ticked, so nothing is dropped by surprise.
+                  scope: { ...current.scope, leaveTypes: allLeaveTypes ? leaveTypeOptions.map((o) => o.type) : [] },
+                }))}
+              />
+              All leave types
+            </label>
+            {!allLeaveTypes && leaveTypeOptions.map(({ type, name }) => (
               <label key={type} style={{ display: "inline-flex", gap: 6, fontSize: 13, color: C.text, cursor: "pointer" }}>
                 <input type="checkbox" checked={formData.scope.leaveTypes.includes(type)} onChange={() => toggleScope("leaveTypes", type)} />
-                {type.replace(/_/g, " ")}
+                {name}
               </label>
             ))}
           </div>

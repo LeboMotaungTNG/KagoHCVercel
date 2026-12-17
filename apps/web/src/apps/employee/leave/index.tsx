@@ -10,6 +10,7 @@ import LeaveRequestDetail from "./LeaveRequestDetail";
 import { statChip, numStyle, heroStyle } from "./leaveStyles";
 import { PageHero } from "../src/components/PerformanceUI";
 import { Toast } from "./leaveUiHelpers";
+import CoveringLeaveRequests from "./CoveringLeaveRequests";
 import type { LeaveBalanceMap, LeaveFormData, LeavePolicy, LeaveRequest } from "./types";
 import {
   isInProgressLeave,
@@ -493,6 +494,9 @@ const EmployeeLeavePage: React.FC<{ embedded?: boolean }> = ({ embedded = false 
           onSelect={setSelectedRequest}
         />
       </div>
+
+      {/* Only shows while someone has delegated their leave approvals to this person. */}
+      <CoveringLeaveRequests />
 
       <style>{`
         @media (max-width: 900px) {

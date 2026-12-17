@@ -16,7 +16,7 @@ function initials(first: string, last: string) {
 
 interface Employee {
   _id: string; employeeId: string; firstName: string; lastName: string;
-  email: string; department: any; position: string; status: string; onPayroll: boolean;
+  email: string; department: any; position: string; status: string; employmentStatus?: string; onPayroll: boolean;
 }
 
 export interface EmployeesContentProps {
@@ -26,7 +26,8 @@ export interface EmployeesContentProps {
 
 export function EmployeesContent({ departmentOnly, readOnly = false }: EmployeesContentProps = {}) {
   const navigate  = useNavigate();
-  const [search, setSearch]       = useState("");
+  const [search, setSearch] = useState("");
+  const [statusFilter, setStatusFilter] = useState<"all" | "active" | "terminated">("all");
   const [employees, setEmployees] = useState<Employee[]>([]);
   const [loading, setLoading]     = useState(true);
   const [error, setError]         = useState<string|null>(null);
@@ -60,6 +61,12 @@ export function EmployeesContent({ departmentOnly, readOnly = false }: Employees
     : employees;
 
   const filtered = departmentEmployees.filter(e => {
+    const status = String(e.employmentStatus || e.status || "active").toLowerCase();
+
+    if (statusFilter !== "all" && status !== statusFilter) {
+      return false;
+    }
+
     if (!search) return true;
     const q = search.toLowerCase();
     return [e.firstName, e.lastName, e.employeeId, e.email, getDept(e), e.position].some(f => f?.toLowerCase().includes(q));
@@ -68,7 +75,7 @@ export function EmployeesContent({ departmentOnly, readOnly = false }: Employees
   const stats = {
     total:    departmentEmployees.length,
     depts:    new Set(departmentEmployees.map(getDept)).size,
-    active:   departmentEmployees.filter(e => e.status === "active").length,
+    active:   departmentEmployees.filter(e => String(e.employmentStatus || e.status || "active").toLowerCase() === "active").length,
     onPayroll:departmentEmployees.filter(e => e.onPayroll === true).length,
   };
 
@@ -106,6 +113,16 @@ export function EmployeesContent({ departmentOnly, readOnly = false }: Employees
       <SectionCard title="Employee Directory" actions={
         <div style={mgrSearch}>
           <input type="text" placeholder="Search employees" value={search} onChange={e => setSearch(e.target.value)} style={mgrInput} />
+          <select
+            aria-label="Filter employees by status"
+            value={statusFilter}
+            onChange={e => setStatusFilter(e.target.value as "all" | "active" | "terminated")}
+            style={{ ...mgrInput, minWidth: 180 }}
+          >
+            <option value="all">All Employees</option>
+            <option value="active">Active Employees</option>
+            <option value="terminated">Terminated Employees</option>
+          </select>
         </div>
       }>
         <p className="small mb-3" style={{ color: C.muted }}>Showing {filtered.length} of {departmentEmployees.length}</p>
@@ -150,9 +167,9 @@ export function EmployeesContent({ departmentOnly, readOnly = false }: Employees
                     <td style={{ padding: "12px 16px", fontSize: 14, color: "#667085" }}>{emp.position || "?"}</td>
                     <td style={{ padding: "12px 16px" }}>
                       <span style={{ display: "inline-block", padding: "2px 10px", borderRadius: 20, fontSize: 12, fontWeight: 600,
-                        background: emp.status === "active" ? "#ecfdf3" : "#fef3c7",
-                        color: emp.status === "active" ? "#027a48" : "#d97706" }}>
-                        {emp.status || "inactive"}
+                        background: (emp.employmentStatus || emp.status) === "active" ? "#ecfdf3" : "#fef3c7",
+                        color: (emp.employmentStatus || emp.status) === "active" ? "#027a48" : "#d97706" }}>
+                        {emp.employmentStatus || emp.status || "inactive"}
                       </span>
                     </td>
                     <td style={{ padding: "12px 16px" }}>

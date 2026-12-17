@@ -33,13 +33,19 @@ function sleep(ms = 200) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+// employeeId arrives as an id or as the populated employee — or null when that
+// employee record no longer exists. Never crash the whole list over one row.
 function empIdOf(e: Evaluation): string {
-  return typeof e.employeeId === 'string' ? e.employeeId : e.employeeId._id;
+  const ref = e.employeeId as unknown as { _id?: string } | string | null | undefined;
+  if (!ref) return '';
+  return typeof ref === 'string' ? ref : String(ref._id ?? '');
 }
 
 function empNameOf(e: Evaluation): string {
-  if (typeof e.employeeId === 'string') return e.employeeId;
-  return `${e.employeeId.firstName} ${e.employeeId.lastName}`.trim();
+  const ref = e.employeeId as unknown as { firstName?: string; lastName?: string } | string | null | undefined;
+  if (!ref) return 'Former employee';
+  if (typeof ref === 'string') return ref;
+  return `${ref.firstName ?? ''} ${ref.lastName ?? ''}`.trim() || 'Employee';
 }
 
 function empRefOf(e: Evaluation): Evaluation['employeeId'] {
@@ -95,12 +101,30 @@ function matchesEvaluationQuery(
 }
 
 async function fetchEmployeeEvaluations(employeeId: string): Promise<Evaluation[]> {
+  // 1. GET /evaluations?employeeId= — open to every role; the server limits employees
+  //    to their own reviews (a manager's review of them shows once the owner accepts it).
+  // 2. GET /evaluations/employee/:id — owner/admin/HR only (403 for employees).
+  // Previously only (2) was tried and a 403 was shown as "0 reviews".
+  let denied = false;
+  try {
+    const data = await http.get<unknown>(`/evaluations?employeeId=${encodeURIComponent(employeeId)}`);
+    return asEvaluationList(data);
+  } catch (err) {
+    if (!(err instanceof ApiError && (err.status === 403 || err.status === 404))) throw err;
+    denied = err.status === 403;
+  }
   try {
     const data = await http.get<unknown>(`/evaluations/employee/${encodeURIComponent(employeeId)}`);
     return asEvaluationList(data);
   } catch (err) {
-    // Live API has no /evaluations/employee/:id (404 "Not Found").
-    if (err instanceof ApiError && (err.status === 404 || err.status === 403)) return [];
+    if (err instanceof ApiError && (err.status === 403 || err.status === 404)) {
+      if (denied || err.status === 403) {
+        throw new Error(
+          'your account is not allowed to list reviews yet. The server needs the latest backend update.'
+        );
+      }
+      return [];
+    }
     throw err;
   }
 }
@@ -657,4 +681,18 @@ export async function assignReviewsToManagers(payload: {
   purpose?: 'annual' | 'quarterly' | 'probation' | 'ad_hoc';
 }): Promise<AssignReviewsResult & { message?: string }> {
   return http.post<AssignReviewsResult & { message?: string }>('/evaluations/assign', payload);
+}
+
+/**
+ * Move a DRAFT review onto the employee's current framework (after the owner
+ * customised or re-assigned it), keeping ratings for criteria that still exist.
+ * Submitted / final reviews are returned unchanged.
+ */
+export async function refreshEvaluationFramework(id: string): Promise<Evaluation> {
+  if (USE_MOCKS) {
+    const found = evaluationsStore.find((e) => e._id === id);
+    if (!found) throw new Error('Evaluation not found');
+    return found;
+  }
+  return http.post<Evaluation>(`/evaluations/${encodeURIComponent(id)}/refresh-framework`);
 }

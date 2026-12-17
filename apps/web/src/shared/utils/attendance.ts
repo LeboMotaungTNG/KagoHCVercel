@@ -44,9 +44,13 @@ export interface AttendanceRecord {
   clock_in:   string | null;
   clock_out:  string | null;
   work_hours: number | null;
+  /** Hours past the standard day, as calculated by the backend at clock-out. */
+  overtime_hours?: number | null;
   note?:      string;
   breaks?:            AttendanceBreak[];
   total_break_time?:  number;
+  /** Break minutes taken during overtime (after the standard day's work); from the server. */
+  overtime_break_minutes?: number;
 }
 
 export interface ClockState {
@@ -80,6 +84,9 @@ export interface ManagerAttendanceRecord {
   date:          string;
   breaks:            AttendanceBreak[];
   total_break_time:  number;
+  overtime_break_minutes?: number;
+  /** Hours past the standard day, from the server at clock-out. */
+  overtime_hours?: number | null;
 }
 
 export interface Employee {
@@ -248,6 +255,22 @@ export interface WorkSchedule {
   arrivalTime:   string; // HH:MM (24h) — expected clock-in
   departureTime: string; // HH:MM (24h) — expected clock-out
   graceMinutes:  number; // grace window after arrivalTime before "late"
+}
+
+/** Hours an employee must work in a day before the rest counts as overtime. */
+export const STANDARD_HOURS_PER_DAY = 8;
+
+/**
+ * Extra hours worked on a finished day. Uses the backend's figure (which follows
+ * the company's overtime settings) and falls back to hours past the standard day.
+ */
+export function extraHoursFor(record: AttendanceRecord, standardHours = STANDARD_HOURS_PER_DAY): number {
+  if (!record.clock_out) return 0;
+  const fromApi = Number(record.overtime_hours);
+  const extra = Number.isFinite(fromApi) && fromApi > 0
+    ? fromApi
+    : Math.max(0, (record.work_hours ?? 0) - standardHours);
+  return Math.round(extra * 100) / 100;
 }
 
 export const DEFAULT_WORK_SCHEDULE: WorkSchedule = {
@@ -460,21 +483,50 @@ function formatBreakDetails(breaks: AttendanceBreak[] | undefined): string {
   return breaks.map(b => `${b.type || "break"}:${b.duration || 0}m`).join("; ");
 }
 
-export function exportEmployeeCSV(records: AttendanceRecord[]): void {
-  const header = "Date,Status,Clock In,Clock Out,Work Hours,Total Break Time (minutes),Break Details,Note";
-  const rows = records.map(r =>
-    [r.date, r.status, r.clock_in ?? "N/A", r.clock_out ?? "N/A",
-     r.work_hours ?? "N/A", r.total_break_time ?? 0, formatBreakDetails(r.breaks), r.note ?? ""].map(v => `"${v}"`).join(",")
-  );
+/**
+ * Break minutes taken during overtime. The server works this out (stored at
+ * clock-out, or from the break times for older records); overtime starts once
+ * the standard day's hours have been WORKED (break time isn't work).
+ */
+export function overtimeBreakMinutes(r: { overtime_break_minutes?: number | null }): number {
+  return Math.round(Number(r.overtime_break_minutes) || 0);
+}
+
+export function exportEmployeeCSV(
+  records: AttendanceRecord[],
+  /** Overtime requests by day, for the Overtime Status column. */
+  overtimeByDate?: Map<string, { status: string; hours?: number }>,
+): void {
+  const header = "Date,Status,Clock In,Clock Out,Work Hours,Overtime Hours,Overtime Status,Total Break Time (minutes),Breaks During Overtime (minutes),Break Details,Note";
+  const STATUS_LABELS: Record<string, string> = { approved: "Approved", rejected: "Rejected", cancelled: "Cancelled", pending: "Pending" };
+  const statusLabel = (r: AttendanceRecord, extra: number) => {
+    const request = overtimeByDate?.get(r.date);
+    if (request) {
+      const label = STATUS_LABELS[String(request.status || "").toLowerCase()] || "Pending";
+      return request.hours ? `${label} (${request.hours} h requested)` : label;
+    }
+    return extra > 0 ? "Not requested" : "";
+  };
+  const rows = records.map(r => {
+    const extra = extraHoursFor(r);
+    return [r.date, r.status, r.clock_in ?? "N/A", r.clock_out ?? "N/A",
+     r.work_hours ?? "N/A", extra > 0 ? extra.toFixed(2) : 0, statusLabel(r, extra),
+     r.total_break_time ?? 0, overtimeBreakMinutes(r), formatBreakDetails(r.breaks), r.note ?? ""].map(v => `"${v}"`).join(",");
+  });
   triggerDownload(`my-attendance-${todayISO()}.csv`, [header, ...rows].join("\n"), "text/csv");
 }
 
 export function exportManagerCSV(records: ManagerAttendanceRecord[]): void {
-  const header = "Employee Code,Name,Department,Position,Status,Clock In,Clock Out,Work Hours,Total Break Time (minutes),Break Details,Date";
+  const header = "Employee Code,Name,Department,Position,Status,Clock In,Clock Out,Work Hours,Overtime Hours,Total Break Time (minutes),Breaks During Overtime (minutes),Break Details,Date";
+  // From the server at clock-out; blank while the shift is still open.
+  const overtimeOf = (r: ManagerAttendanceRecord) =>
+    !r.clock_out ? ""
+      : typeof r.overtime_hours === "number" ? r.overtime_hours
+        : r.work_hours != null ? Math.max(0, Math.round((r.work_hours - STANDARD_HOURS_PER_DAY) * 100) / 100) : "N/A";
   const rows = records.map(r =>
     [r.employee_code, r.full_name, r.department, r.position,
      r.status, r.clock_in ?? "N/A", r.clock_out ?? "N/A",
-     r.work_hours ?? "N/A", r.total_break_time ?? 0, formatBreakDetails(r.breaks), r.date].map(v => `"${v}"`).join(",")
+     r.work_hours ?? "N/A", overtimeOf(r), r.total_break_time ?? 0, overtimeBreakMinutes(r), formatBreakDetails(r.breaks), r.date].map(v => `"${v}"`).join(",")
   );
   triggerDownload(`attendance_export_${todayISO()}.csv`, [header, ...rows].join("\n"), "text/csv");
 }
@@ -490,6 +542,7 @@ export function exportSingleRecord(row: ManagerAttendanceRecord): void {
     `Clock Out:  ${row.clock_out ?? "N/A"}`,
     `Work Hours: ${row.work_hours != null ? row.work_hours + "h" : "N/A"}`,
     `Total Break Time: ${row.total_break_time ?? 0}m`,
+    `Breaks During Overtime: ${overtimeBreakMinutes(row)}m`,
     `Break Details: ${formatBreakDetails(row.breaks) || "None"}`,
   ].join("\n");
   triggerDownload(`attendance_${row.employee_code}_${row.date}.txt`, content, "text/plain");
@@ -507,6 +560,7 @@ export function printAttendance(records: ManagerAttendanceRecord[]): boolean {
 <td>${r.clock_out || '—'}</td>
        <td>${r.work_hours != null ? r.work_hours + "h" : "_"}</td>
        <td>${r.total_break_time != null ? r.total_break_time + "m" : "0m"}</td>
+       <td>${overtimeBreakMinutes(r)}m</td>
      </tr>`).join("");
 
   win.document.write(`<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8">
@@ -525,8 +579,8 @@ export function printAttendance(records: ManagerAttendanceRecord[]): boolean {
     <h1>Attendance Report</h1>
     <p>Generated: ${new Date().toLocaleString()} &nbsp;|&nbsp; Records: ${records.length}</p>
     <button class="no-print" onclick="window.print()">Print</button>
-    <table><thead>??<th>Employee</th><th>Code</th><th>Department</th>
-      <th>Status</th><th>Clock In</th><th>Clock Out</th><th>Hours</th><th>Break Time</th>
+    <table><thead><tr><th>Employee</th><th>Code</th><th>Department</th>
+      <th>Status</th><th>Clock In</th><th>Clock Out</th><th>Hours</th><th>Break Time</th><th>Breaks in Overtime</th>
      </tr></thead><tbody>${tableRows}</tbody></table>
     </body></html>`);
   win.document.close();
@@ -619,8 +673,10 @@ export function useEmployeeAttendance() {
           clock_in: formatApiTime(item.clock_in || item.clockInTime),
           clock_out: formatApiTime(item.clock_out || item.clockOutTime),
           work_hours: item.totalHours || item.hours_worked,
+          overtime_hours: item.overtime_hours ?? item.overtimeHours ?? null,
           breaks: Array.isArray(item.breaks) ? item.breaks : [],
           total_break_time: item.total_break_time ?? 0,
+          overtime_break_minutes: typeof item.overtime_break_minutes === "number" ? item.overtime_break_minutes : undefined,
         };
       });
       setRecords(transformed);
@@ -990,6 +1046,8 @@ export function useManagerAttendance() {
             date: dateStr,
             breaks: Array.isArray(item.breaks) ? item.breaks : [],
             total_break_time: item.total_break_time ?? 0,
+            overtime_break_minutes: typeof item.overtime_break_minutes === "number" ? item.overtime_break_minutes : undefined,
+            overtime_hours: typeof item.overtime_hours === "number" ? item.overtime_hours : null,
           };
         });
         

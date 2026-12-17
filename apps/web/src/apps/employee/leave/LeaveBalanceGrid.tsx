@@ -87,6 +87,7 @@ const LeaveBalanceGrid: React.FC<Props> = ({ types, balance, loading }) => (
                 {monthly && typeof earned === "number"
                   ? <>Earned {fmt(earned)} of {fmt(total)} so far{carried > 0 ? ` + ${fmt(carried)} carried over` : ""} · {fmt(used)} used</>
                   : <>{fmt(used)} of {fmt(total)} days used{carried > 0 ? ` · ${fmt(carried)} carried over` : ""}</>}
+                {entry?.adjusted ? <> · {entry.adjusted > 0 ? "+" : "−"}{fmt(Math.abs(entry.adjusted))} adjusted by HR</> : null}
               </p>
               {monthly && entry?.perMonth ? (
                 <p style={{ margin: "0 0 8px", fontSize: 11.5, color: C.muted }}>

@@ -3,7 +3,7 @@ import { Helmet } from "react-helmet-async";
 import { useNavigate } from "react-router-dom";
 import {
   AlertCircle, ArrowUp, Award, Calendar, Clock, FileText,
-  GraduationCap, Heart, MapPin, Megaphone, MessageCircle, Palmtree, Pin,
+  GraduationCap, Heart, MapPin, MessageCircle, Palmtree,
   Plane, Plus, Receipt, Search, Sparkles, Star, Target, TrendingUp, Users,
   Video, Zap,
   Cake,
@@ -11,7 +11,7 @@ import {
 import {
   C, SHADOW, SHADOW_L, R, FONT_NUM,
   type UserProfile, type TodayAttendance, type LeaveStatus, type LeaveRecord,
-  type LeaveBalance, type AttendanceStats, type BirthdayEntry,
+  type LeaveBalance, type AttendanceStats, type BirthdayEntry, type DashboardKpis, daysLeft,
   type PresenceState, type Teammate,
   PRESENCE_STYLES,
   greetingFor, longDate, fmtTime, fmtHMS, fmtDateRange,
@@ -21,6 +21,7 @@ import {
 } from "../../shared/utils/employee";
 import { STATUS_LABELS } from "../../shared/utils/LeaveUtils";
 import BreakControls from "../../shared/components/BreakControls";
+import { CompanyNotices } from "../../shared/components/CompanyNotices";
 import { useBreakSession, fmtBreakShort, totalBreakMs } from "../../shared/utils/breaks";
 import { PageHero } from "./src/components/PerformanceUI";
 
@@ -29,6 +30,8 @@ type DashboardMode = "employee" | "manager" | "owner";
 
 type Props = {
   mode: DashboardMode;
+  /** Dashboard tile figures (from useEmployeeData). */
+  kpis?: DashboardKpis;
   user: UserProfile | null;
   today: TodayAttendance;
   stats: AttendanceStats;
@@ -371,98 +374,45 @@ const StatTile: React.FC<{
 
 const StatsGrid: React.FC<{
   balances: LeaveBalance[];
-  today: TodayAttendance;
-  stats: AttendanceStats;
-  teamOnlineCount: number;
-  teamTotal: number;
-  teamOnLeaveCount: number;
-}> = ({ balances, today, stats, teamOnlineCount, teamTotal, teamOnLeaveCount }) => {
-  const totalLeave = balances.reduce((a, b) => a + Math.max(0, b.total - b.used), 0);
-  const pendingLeave = balances.length;
-  const monthHours = today.work_hours ? (today.work_hours * 22).toFixed(0) : "0";
-  const target = 176;
-  const pct = Math.min(999, Math.round((Number(monthHours) / target) * 100));
+  kpis: DashboardKpis;
+}> = ({ balances, kpis }) => {
+  // Every tile uses the same source as the page it's compared with.
+  const fmt = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(1));
+  // "Annual leave" = annual leave available (the Annual card / Leave page). Adding
+  // sick, maternity etc. to it would give a meaningless total.
+  const annual = balances.find(b => b.key === "annual") || balances.find(b => /annual/i.test(b.type));
+  const sick = balances.find(b => b.key === "sick") || balances.find(b => /sick/i.test(b.type));
+  const left = (b: LeaveBalance) => fmt(Math.round(daysLeft(b) * 10) / 10);
+  const pct = kpis.monthTarget ? Math.min(999, Math.round((kpis.monthHours / kpis.monthTarget) * 100)) : 0;
+  const team = kpis.team;
+  const goals = kpis.goals;
 
   return (
     <div className="kg-stats-grid">
       <StatTile
-        label="Leave balance" value={`${totalLeave}d`}
-        sub={`${pendingLeave} pending requests`}
-        delta={{ up: true, text: `+${Math.max(0, totalLeave - 20)}` }}
+        label="Annual leave" value={annual ? `${left(annual)}d` : "—"}
+        sub={`${kpis.pendingLeave} pending request${kpis.pendingLeave === 1 ? "" : "s"}${sick ? ` · ${left(sick)} sick days left` : ""}`}
         icon={<Calendar size={20} />} iconBg={C.coralBg} iconColor={C.coral}
       />
       <StatTile
-        label="This month" value={`${monthHours}h`}
-        sub={`${pct}% of target`}
+        label="This month" value={`${fmt(kpis.monthHours)}h`}
+        sub={`${pct}% of ${kpis.monthTarget}h target`}
         delta={{ up: pct >= 80, text: `${pct}%` }}
         icon={<TrendingUp size={20} />} iconBg={C.greenBg} iconColor={C.green}
       />
       <StatTile
-        label="Team online" value={`${teamOnlineCount}/${teamTotal}`}
-        sub={`${teamOnLeaveCount} on leave today`}
+        label="Team online" value={team ? `${team.online}/${team.total}` : "—"}
+        sub={team ? `${team.onLeave} on leave today` : "Team not available"}
         icon={<Users size={20} />} iconBg={C.blueBg} iconColor={C.blue}
       />
       <StatTile
-        label="Goals progress" value={`${stats.rate}%`}
-        sub={`${stats.present} present · ${stats.late} late`}
-        delta={{ up: stats.rate >= 80, text: `${stats.rate}%` }}
+        label="Goals progress" value={goals && goals.total ? `${goals.average}%` : "—"}
+        sub={goals && goals.total ? `${goals.completed} of ${goals.total} goal${goals.total === 1 ? "" : "s"} completed` : "No goals assigned yet"}
         icon={<Target size={20} />} iconBg={C.pinkBg} iconColor={C.pink}
       />
     </div>
   );
 };
-
-const QUICK_ACTIONS: Array<{ label: string; icon: React.ReactNode; bg: string; color: string; badge?: string }> = [
-  { label: "Payslip on WhatsApp", icon: <Receipt size={20} />, bg: C.coralBg, color: C.coral, badge: "NEW" },
-  { label: "Book meeting room", icon: <Video size={20} />, bg: C.blueBg, color: C.blue },
-  { label: "Submit expense", icon: <FileText size={20} />, bg: C.greenBg, color: C.green },
-  { label: "Contact HR", icon: <MessageCircle size={20} />, bg: C.pinkBg, color: C.pink },
-  { label: "Give kudos", icon: <Sparkles size={20} />, bg: C.amberBg, color: C.amber },
-  { label: "Browse courses", icon: <GraduationCap size={20} />, bg: C.purpleBg, color: C.purple },
-];
-
-const QuickActionsCard: React.FC = () => (
-  <Card>
-    <SectionHead title="Quick actions" />
-    <div className="kg-actions-grid">
-      {QUICK_ACTIONS.map(a => (
-        <button
-          key={a.label}
-          style={{
-            border: `1px solid ${C.line}`, background: C.surface,
-            borderRadius: R.lg, padding: "16px 12px", cursor: "pointer",
-            display: "flex", flexDirection: "column", alignItems: "center", gap: 10,
-            transition: "transform .15s, box-shadow .15s, border-color .15s",
-            position: "relative",
-          }}
-          onMouseEnter={e => {
-            e.currentTarget.style.transform = "translateY(-2px)";
-            e.currentTarget.style.boxShadow = "0 6px 18px rgba(16,24,40,0.08)";
-            e.currentTarget.style.borderColor = a.color;
-          }}
-          onMouseLeave={e => {
-            e.currentTarget.style.transform = "";
-            e.currentTarget.style.boxShadow = "";
-            e.currentTarget.style.borderColor = C.line;
-          }}
-        >
-          {a.badge && (
-            <span style={{
-              position: "absolute", top: 10, right: 10,
-              fontSize: 9.5, fontWeight: 800, letterSpacing: 0.6,
-              background: C.coral, color: "#fff",
-              borderRadius: 999, padding: "2px 6px",
-            }}>{a.badge}</span>
-          )}
-          <IconBubble bg={a.bg} color={a.color} size={44}>{a.icon}</IconBubble>
-          <span style={{ fontSize: 12.5, fontWeight: 600, color: C.ink, textAlign: "center", lineHeight: 1.3 }}>
-            {a.label}
-          </span>
-        </button>
-      ))}
-    </div>
-  </Card>
-);
 
 function leaveCategoryIcon(type: string): React.ReactNode {
   const t = type.toLowerCase();
@@ -473,7 +423,7 @@ function leaveCategoryIcon(type: string): React.ReactNode {
 }
 
 const LeaveBalanceTile: React.FC<{ balance: LeaveBalance; gradient: string }> = ({ balance, gradient }) => {
-  const remaining = Math.max(0, balance.total - balance.used);
+  const remaining = daysLeft(balance); // same figure as the Leave page
   const pct = balance.total ? Math.min(100, (balance.used / balance.total) * 100) : 0;
   const label = balance.type.replace(/\s+leave$/i, "").trim();
 
@@ -694,7 +644,7 @@ const WhosAroundCard: React.FC<{ roster: Teammate[]; onViewAll: () => void }> = 
 
   const counts = roster.reduce(
     (a, r) => ((a[r.state]++), a),
-    { office: 0, remote: 0, leave: 0 } as Record<PresenceState, number>,
+    { office: 0, remote: 0, leave: 0, away: 0 } as Record<PresenceState, number>,
   );
 
   return (
@@ -823,49 +773,6 @@ const AIAssistantCard: React.FC = () => {
   );
 };
 
-type NoticeKind = "POLICY" | "NOTICE" | "ACTION";
-const NOTICE_STYLES: Record<NoticeKind, { bg: string; color: string; icon: React.ReactNode }> = {
-  POLICY: { bg: C.coralBg,  color: C.coral,  icon: <Pin size={14} /> },
-  NOTICE: { bg: C.blueBg,   color: C.blue,   icon: <Megaphone size={14} /> },
-  ACTION: { bg: C.amberBg,  color: C.amber,  icon: <Target size={14} /> },
-};
-const NOTICES: Array<{ kind: NoticeKind; title: string; body: string }> = [
-  { kind: "POLICY", title: "New parental leave policy", body: "12 weeks fully paid for all parents, effective July 1." },
-  { kind: "NOTICE", title: "Office closed Monday",      body: "Public holiday observance. Remote work optional." },
-  { kind: "ACTION", title: "Q2 performance reviews open", body: "Self-assessments due by end of next week." },
-];
-const MORE_NOTICES: Array<{ kind: NoticeKind; title: string; body: string }> = [
-  { kind: "NOTICE", title: "Parking garage maintenance", body: "Levels B2–B3 closed this weekend; plan alternate parking." },
-  { kind: "ACTION", title: "Confirm emergency contacts", body: "HR requires an update in People — complete by Friday COB." },
-  { kind: "POLICY", title: "Travel & per diem refresh", body: "Domestic nightly cap updated; see Finance policy hub." },
-  { kind: "NOTICE", title: "IT security awareness drill", body: "Simulated phishing exercise runs next Thursday — stay alert." },
-];
-const ALL_NOTICES = [...NOTICES, ...MORE_NOTICES];
-
-const CompanyNoticesCard: React.FC<{ onViewAll: () => void }> = ({ onViewAll }) => (
-  <Card>
-    <SectionHead
-      title="Company notices"
-      right={<button type="button" style={linkBtn} onClick={onViewAll}>All notices</button>}
-    />
-    <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(240px,1fr))", gap: 12 }}>
-      {NOTICES.map((n, i) => {
-        const s = NOTICE_STYLES[n.kind];
-        return (
-          <div key={i} style={{
-            border: `1px solid ${C.line}`, borderRadius: R.lg,
-            padding: 16, background: C.surfaceAlt,
-          }}>
-            <StatusPill bg={s.bg} color={s.color}>{s.icon}{n.kind}</StatusPill>
-            <div style={{ fontSize: 14, fontWeight: 800, color: C.ink, marginTop: 10 }}>{n.title}</div>
-            <div style={{ fontSize: 12.5, color: C.muted, marginTop: 4, lineHeight: 1.45 }}>{n.body}</div>
-          </div>
-        );
-      })}
-    </div>
-  </Card>
-);
-
 type BirthdayEntryLike = BirthdayEntry;
 
 type AppEvent = { icon: React.ReactNode; bg: string; color: string; title: string; when: string };
@@ -958,7 +865,10 @@ const SimpleModal: React.FC<{ open: boolean; title: string; onClose: () => void;
   );
 };
 
+const EMPTY_KPIS: DashboardKpis = { pendingLeave: 0, monthHours: 0, monthTarget: 0, team: null, goals: null };
+
 const EmployeeDashboardBody: React.FC<Props> = ({
+  kpis,
   mode,
   user,
   today,
@@ -976,7 +886,7 @@ const EmployeeDashboardBody: React.FC<Props> = ({
 }) => {
   const navigate = useNavigate();
 
-  const [modal, setModal] = useState<null | "events" | "notices" | "directory">(null);
+  const [modal, setModal] = useState<null | "events" | "directory">(null);
 
   const teammateRoster = useMemo(
     () => buildTeammateRoster(
@@ -984,23 +894,14 @@ const EmployeeDashboardBody: React.FC<Props> = ({
       teamOnLeave as any,
       user?.email,
       user ? `${user.firstName || ""} ${user.lastName || ""}`.trim() : undefined,
+      kpis?.teamToday,
     ),
-    [colleagues, teamOnLeave, user],
+    [colleagues, teamOnLeave, user, kpis?.teamToday],
   );
 
   const onLeave = !!activeLeave || today.status === "leave";
   const canClock = mode === "employee" || mode === "manager" || mode === "owner";
   const canApplyLeave = mode === "employee";
-  const teamPresence = useMemo(() => {
-    const online = teammateRoster.filter((member) => member.state === "office" || member.state === "remote").length;
-    const onLeaveCount = teammateRoster.filter((member) => member.state === "leave").length;
-    const currentUserCount = user ? 1 : 0;
-    return {
-      online: online + (user && !onLeave ? 1 : 0),
-      total: teammateRoster.length + currentUserCount,
-      onLeave: onLeaveCount + (user && onLeave ? 1 : 0),
-    };
-  }, [teammateRoster, user, onLeave]);
 
   // Align leave stats / history with the same leave API mapping used by apps/employee/leave.tsx
   // (EmployeeDashboardBody currently relies on useEmployeeData's inferred balances/history).
@@ -1025,27 +926,22 @@ const EmployeeDashboardBody: React.FC<Props> = ({
 
       <style>{`
         .kg-stats-grid   { display: grid; gap: 16px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
-        .kg-actions-grid { display: grid; gap: 12px; grid-template-columns: repeat(3, minmax(0, 1fr)); }
         .kg-leave-grid   { display: grid; gap: 12px; grid-template-columns: repeat(3, minmax(0, 1fr)); }
         .kg-row          { display: grid; gap: 20px; margin-bottom: 22px; }
         .kg-row-hero     { grid-template-columns: 1fr; }
-        .kg-row-pulse    { grid-template-columns: 1fr; }
         .kg-row-trio     { grid-template-columns: 1fr; }
         .kg-row-pair     { grid-template-columns: 1fr; }
         @media (max-width: 420px) {
           .kg-stats-grid,
           .kg-leave-grid   { grid-template-columns: 1fr; }
-          .kg-actions-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
         }
         @media (min-width: 1100px) {
           .kg-stats-grid   { grid-template-columns: repeat(4, minmax(0, 1fr)); }
           .kg-row-hero     { grid-template-columns: 2fr 1fr; }
-          .kg-row-pulse    { grid-template-columns: 1fr; }
           .kg-row-trio     { grid-template-columns: 1fr 1fr 1fr; }
           .kg-row-pair     { grid-template-columns: 1fr 1fr; }
         }
         @media (min-width: 1500px) {
-          .kg-actions-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
         }
       `}</style>
 
@@ -1075,18 +971,7 @@ const EmployeeDashboardBody: React.FC<Props> = ({
         </div>
 
         <div style={{ marginBottom: 22 }}>
-          <StatsGrid
-            balances={balances}
-            today={today}
-            stats={stats}
-            teamOnlineCount={teamPresence.online}
-            teamTotal={teamPresence.total}
-            teamOnLeaveCount={teamPresence.onLeave}
-          />
-        </div>
-
-        <div className="kg-row kg-row-pulse">
-          <QuickActionsCard />
+          <StatsGrid balances={balances} kpis={kpis ?? EMPTY_KPIS} />
         </div>
 
         <div className="kg-row kg-row-trio">
@@ -1105,7 +990,7 @@ const EmployeeDashboardBody: React.FC<Props> = ({
 
         <div className="kg-row kg-row-pair">
           <UpcomingEventsCard birthdays={birthdays} onViewAll={() => setModal("events")} />
-          <CompanyNoticesCard onViewAll={() => setModal("notices")} />
+          <Card><CompanyNotices /></Card>
         </div>
 
         <SimpleModal open={modal === "events"} title="Upcoming events" onClose={() => setModal(null)}>
@@ -1119,21 +1004,6 @@ const EmployeeDashboardBody: React.FC<Props> = ({
                 </div>
               </div>
             ))}
-          </div>
-        </SimpleModal>
-
-        <SimpleModal open={modal === "notices"} title="All company notices" onClose={() => setModal(null)}>
-          <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-            {ALL_NOTICES.map((n, i) => {
-              const s = NOTICE_STYLES[n.kind];
-              return (
-                <div key={`${n.title}-${i}`} style={{ border: `1px solid ${C.line}`, borderRadius: R.lg, padding: 16, background: C.surfaceAlt }}>
-                  <StatusPill bg={s.bg} color={s.color}>{s.icon}{n.kind}</StatusPill>
-                  <div style={{ fontSize: 15, fontWeight: 800, color: C.ink, marginTop: 10 }}>{n.title}</div>
-                  <div style={{ fontSize: 13, color: C.muted, marginTop: 4, lineHeight: 1.5 }}>{n.body}</div>
-                </div>
-              );
-            })}
           </div>
         </SimpleModal>
 

@@ -306,3 +306,36 @@ export const customLeaveToApi = (c: CustomLeaveType) => ({
   notes:              c.notes,
   enabled:            true,
 });
+
+/* ── Employee leave balances (owner / admin / HR) ─────────────────── */
+
+export interface LeaveBalanceCell {
+  remaining: number; earned: number; used: number; carriedOver: number; adjusted: number; total: number;
+  cycleStart?: string | null; cycleEnd?: string | null;
+}
+export interface LeaveBalanceRow {
+  employeeId: string; name: string; email: string; employeeCode: string; department: string; position: string;
+  balances: Record<string, LeaveBalanceCell>;
+}
+export interface LeaveBalancesData { types: { type: string; name: string }[]; rows: LeaveBalanceRow[] }
+export interface LeaveAdjustmentRecord {
+  _id: string; leaveType: string; days: number; reason: string; source: "manual" | "import";
+  createdByName?: string; createdAt: string;
+}
+export interface LeaveImportRow { employee: string; leaveType: string; mode: string; days: string; reason?: string }
+export interface LeaveImportResult { line: number; ok: boolean; message: string }
+
+/** Every active employee's live balance per leave type. */
+export const loadLeaveBalances = () => getJSON<LeaveBalancesData>("/leave/balances");
+
+/** Add, subtract or set one balance (mode "add" | "subtract" | "set"), with a reason. */
+export const adjustLeaveBalance = (body: { employeeId: string; leaveType: string; mode: string; days: number; reason: string }) =>
+  send<{ before: number; after: number; delta: number; skipped: boolean }>("/leave/balances/adjust", "POST", body);
+
+/** Many adjustments at once. dryRun = check every row without changing anything. */
+export const importLeaveBalances = (rows: LeaveImportRow[], dryRun: boolean) =>
+  send<{ results: LeaveImportResult[]; ok: number; failed: number; dryRun: boolean }>("/leave/balances/import", "POST", { rows, dryRun });
+
+/** One employee's adjustment history (newest first). */
+export const loadLeaveAdjustments = (employeeId: string) =>
+  getJSON<LeaveAdjustmentRecord[]>(`/leave/balances/${encodeURIComponent(employeeId)}/adjustments`);

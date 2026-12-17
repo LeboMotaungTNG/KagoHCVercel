@@ -44,6 +44,8 @@ export interface LeaveBalanceEntry {
   perMonth?: number;
   /** Unused days brought over from last cycle, still usable. */
   carriedOver?: number;
+  /** Days added (+) or removed (−) by HR this cycle; already included in remaining. */
+  adjusted?: number;
   carryOverExpires?: string | null;
   /** Carried-over days lost because they weren't used in time. */
   forfeited?: number;
