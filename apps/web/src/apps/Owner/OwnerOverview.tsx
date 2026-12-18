@@ -3,7 +3,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   Award, Building2, Cake, Calendar, ChevronRight, Clock,
-  FileText, Megaphone, MessageCircle, PenTool, Pin, Plane, Plus, Search, Settings,
+  FileText, MessageCircle, PenTool, Plane, Plus, Search, Settings,
   Sparkles, Star, Target, TrendingUp, UserPlus, Users, Zap,
 } from "lucide-react";
 import {
@@ -20,6 +20,8 @@ import {
 import { PageHero } from "../employee/src/components/PerformanceUI";
 import { isHrReviewStatus, LEAVE_TYPE_LABELS } from "../../shared/utils/LeaveUtils";
 import { formatMonthlyPrice, isActiveCompanyStatus, planFromHeadcount } from "../../shared/utils/ownerOrgNumbers";
+import MyClockCard from "../../shared/components/MyClockCard";
+import { CompanyNotices, type ExtraNotice } from "../../shared/components/CompanyNotices";
 
 /* ─── Design tokens ──────────────────────────────────────────────────────── */
 const C = TOKENS;
@@ -212,8 +214,8 @@ const OrgGrowthCard: React.FC<{
     <section
       role="button"
       tabIndex={0}
-      onClick={() => navigate("/owner/payroll")}
-      onKeyDown={(e) => { if (e.key === "Enter") navigate("/owner/payroll"); }}
+      onClick={() => navigate("/owner/organization-settings/payroll")}
+      onKeyDown={(e) => { if (e.key === "Enter") navigate("/owner/organization-settings/payroll"); }}
       style={{
       position: "relative", overflow: "hidden",
       background: `linear-gradient(155deg, ${C.teal} 0%, #0a7a70 100%)`,
@@ -585,8 +587,11 @@ const QuickActionsCard: React.FC = () => {
     { label: "Subscriptions",  path: "/owner/subscriptions",         icon: <Award size={18} />,     bg: C.amberBg,  color: C.amber   },
     { label: "Onboarding",     path: "/owner/onboarding",            icon: <Plus size={18} />,      bg: C.purpleBg, color: C.purple  },
     { label: "Full onboarding", path: "/owner/manage-employees",     icon: <Building2 size={18} />, bg: "#f1f5f9",  color: C.muted   },
-    { label: "Attendance",     path: "/owner/attendance",            icon: <Clock size={18} />,     bg: C.greenBg,  color: C.green   },
-    { label: "Payroll",        path: "/owner/payroll",               icon: <Target size={18} />,    bg: C.tealBg,   color: C.teal    },
+    { label: "Clock in",       path: "/owner/my-attendance",         icon: <Clock size={18} />,     bg: C.greenBg,  color: C.green   },
+    { label: "Team attendance", path: "/owner/attendance",           icon: <Clock size={18} />,     bg: C.blueBg,   color: C.blue    },
+    { label: "Request leave",  path: "/owner/my-leave",              icon: <Calendar size={18} />,  bg: C.warnBg,   color: C.amber   },
+    { label: "Team leave",     path: "/owner/leave",                 icon: <Calendar size={18} />,  bg: C.blueBg,   color: C.blue    },
+    { label: "Payroll",        path: "/owner/organization-settings/payroll",               icon: <Target size={18} />,    bg: C.tealBg,   color: C.teal    },
   ];
   return (
     <Card>
@@ -650,19 +655,6 @@ const AIAssistantCard: React.FC = () => {
 };
 
 /* ─── Who's around / notices / events ─────────────────────────────────────── */
-type NoticeKind = "POLICY" | "NOTICE" | "ACTION";
-const NOTICE_STYLES: Record<NoticeKind, { bg: string; color: string; icon: React.ReactNode }> = {
-  POLICY: { bg: C.accentBg, color: C.accent, icon: <Pin size={14} /> },
-  NOTICE: { bg: C.blueBg,   color: C.blue,   icon: <Megaphone size={14} /> },
-  ACTION: { bg: C.amberBg,  color: C.amber,  icon: <Target size={14} /> },
-};
-
-const OWNER_NOTICES: Array<{ kind: NoticeKind; title: string; body: string }> = [
-  { kind: "POLICY", title: "POPIA access logging", body: "Sensitive employee numbers are masked. Reveals are recorded." },
-  { kind: "NOTICE", title: "Keep SARS details current", body: "Income tax, PAYE and UIF references drive payroll and EMP201." },
-  { kind: "ACTION", title: "Review the live directory", body: "Headcount and plan follow people on file — offboard leavers promptly." },
-];
-
 /* Live presence for the owner's view. "Not in yet" is local to this page so the
    employee dashboards, which share PRESENCE_STYLES, are unaffected. */
 type OwnerPresence = PresenceState | "out";
@@ -756,27 +748,6 @@ const WhosAroundCard: React.FC<{ roster: OwnerTeammate[]; loading: boolean; onVi
     </Card>
   );
 };
-
-const CompanyNoticesCard: React.FC<{ notices: Array<{ kind: NoticeKind; title: string; body: string }>; onViewAll: () => void }> = ({ notices, onViewAll }) => (
-  <Card>
-    <SectionHead
-      title="Company notices"
-      right={<button type="button" style={linkBtn} onClick={onViewAll}>All notices</button>}
-    />
-    <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(240px,1fr))", gap: 12 }}>
-      {notices.slice(0, 3).map((n, i) => {
-        const s = NOTICE_STYLES[n.kind];
-        return (
-          <div key={`${n.title}-${i}`} style={{ border: `1px solid ${C.line}`, borderRadius: R.lg, padding: 16, background: C.surfaceAlt }}>
-            <StatusPill bg={s.bg} color={s.color}>{s.icon}{n.kind}</StatusPill>
-            <div style={{ fontSize: 14, fontWeight: 800, color: C.ink, marginTop: 10 }}>{n.title}</div>
-            <div style={{ fontSize: 12.5, color: C.muted, marginTop: 4, lineHeight: 1.45 }}>{n.body}</div>
-          </div>
-        );
-      })}
-    </div>
-  </Card>
-);
 
 type AppEvent = { icon: React.ReactNode; bg: string; color: string; title: string; when: string; daysUntil: number };
 
@@ -974,7 +945,7 @@ export const OwnerOverview: React.FC = () => {
   const [loading, setLoading]         = useState(true);
   const [leaveLoading, setLeaveLoading] = useState(true);
   const [companyStatus, setCompanyStatus] = useState("Active");
-  const [modal, setModal]             = useState<null | "events" | "notices" | "directory">(null);
+  const [modal, setModal]             = useState<null | "events" | "directory">(null);
 
   /* Auth guard */
   useEffect(() => {
@@ -1139,8 +1110,9 @@ export const OwnerOverview: React.FC = () => {
     ),
     [colleagues, teamOnLeave, user, aroundToday],
   );
-  const notices = useMemo(() => {
-    const live: Array<{ kind: NoticeKind; title: string; body: string }> = [];
+  // Live reminders for the owner, shown before the company notices they've posted.
+  const liveNotices = useMemo(() => {
+    const live: ExtraNotice[] = [];
     if (counts.pendingLeave > 0) {
       live.push({
         kind: "ACTION",
@@ -1155,7 +1127,7 @@ export const OwnerOverview: React.FC = () => {
         body: `${counts.onPayroll} of ${counts.employees} people are on payroll.`,
       });
     }
-    return [...live, ...OWNER_NOTICES];
+    return live;
   }, [counts.pendingLeave, counts.employees, counts.onPayroll]);
 
   return (
@@ -1188,12 +1160,14 @@ export const OwnerOverview: React.FC = () => {
           <OrgGrowthCard pendingLeave={counts.pendingLeave} onPayroll={counts.onPayroll} employees={counts.employees} />
         </div>
 
+        <MyClockCard historyTo="/owner/my-attendance" />
+
         {/* KPIs */}
         <div className="own-kpi">
           <StatTile label="Total Employees" value={loading ? "…" : counts.employees}    sub="Across all teams"      icon={<Users size={20} />}       iconBg={C.accentBg} iconColor={C.accent} onClick={() => navigate("/owner/employees")}     />
           <StatTile label="Managers"        value={loading ? "…" : counts.managers}     sub="Active team leads"     icon={<Star size={20} />}        iconBg={C.blueBg}   iconColor={C.blue}   onClick={() => navigate("/owner/managers")}      />
           <StatTile label="Pending Leave"   value={loading ? "…" : counts.pendingLeave} sub="Awaiting HR review"       icon={<Calendar size={20} />}    iconBg={C.warnBg}   iconColor={C.amber}  delta={{ up: counts.pendingLeave === 0, text: counts.pendingLeave === 0 ? "clear" : String(counts.pendingLeave) }} onClick={() => navigate("/owner/leave")} />
-          <StatTile label="On Payroll"      value={loading ? "…" : counts.onPayroll}    sub={`${counts.employees > 0 ? Math.round((counts.onPayroll/counts.employees)*100) : 0}% coverage`} icon={<Target size={20} />} iconBg={C.tealBg} iconColor={C.teal} onClick={() => navigate("/owner/payroll")} />
+          <StatTile label="On Payroll"      value={loading ? "…" : counts.onPayroll}    sub={`${counts.employees > 0 ? Math.round((counts.onPayroll/counts.employees)*100) : 0}% coverage`} icon={<Target size={20} />} iconBg={C.tealBg} iconColor={C.teal} onClick={() => navigate("/owner/organization-settings/payroll")} />
         </div>
 
         {/* Departments + Managers */}
@@ -1222,7 +1196,7 @@ export const OwnerOverview: React.FC = () => {
         </div>
 
         <div className="own-row">
-          <CompanyNoticesCard notices={notices} onViewAll={() => setModal("notices")} />
+          <Card><CompanyNotices canManage extra={liveNotices} /></Card>
         </div>
 
         <SimpleModal open={modal === "directory"} title="Who's around — full directory" onClose={() => setModal(null)}>
@@ -1262,21 +1236,6 @@ export const OwnerOverview: React.FC = () => {
                 </div>
               </div>
             ))}
-          </div>
-        </SimpleModal>
-
-        <SimpleModal open={modal === "notices"} title="All company notices" onClose={() => setModal(null)}>
-          <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-            {notices.map((n, i) => {
-              const s = NOTICE_STYLES[n.kind];
-              return (
-                <div key={`${n.title}-${i}`} style={{ border: `1px solid ${C.line}`, borderRadius: R.lg, padding: 16, background: C.surfaceAlt }}>
-                  <StatusPill bg={s.bg} color={s.color}>{s.icon}{n.kind}</StatusPill>
-                  <div style={{ fontSize: 15, fontWeight: 800, color: C.ink, marginTop: 10 }}>{n.title}</div>
-                  <div style={{ fontSize: 13, color: C.muted, marginTop: 4, lineHeight: 1.5 }}>{n.body}</div>
-                </div>
-              );
-            })}
           </div>
         </SimpleModal>
 

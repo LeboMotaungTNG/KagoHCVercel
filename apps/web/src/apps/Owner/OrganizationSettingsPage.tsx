@@ -18,6 +18,7 @@ import {
 import { Building2, ClipboardList } from "lucide-react";
 import DocumentsLibraryTab from "./DocumentsLibraryTab";
 import OvertimeControlPanel from "./OvertimeControlPanel";
+import WorkingHoursPanel from "./WorkingHoursPanel";
 import { C } from "../../shared/utils/employee";
 import { FilterTabs, PageHero, PerformancePage } from "./ownerUi";
 
@@ -26,7 +27,7 @@ import { FilterTabs, PageHero, PerformancePage } from "./ownerUi";
 import {
   // types
   type CompanyData, type CoFieldDef, type CustomLeaveType,
-  type LeaveBalance, type LeaveTypeConfig, type PayrollCalculation,
+  type LeaveTypeConfig, type PayrollCalculation,
   type PayrollRun, type PayrollSettings, type WorkSchedule,
   // constants
   DEFAULT_COMPANY_DATA, DEFAULT_LEAVE_TYPES, DEFAULT_PAYROLL_SETTINGS,
@@ -39,12 +40,14 @@ import {
   keepFilledCompany, cacheCompanyDetails, loadCachedCompanyDetails,
   LeaveIcon, LEAVE_ICON_KEYS,
   BCEA_META, mapStatutoryFromApi, mapCustomLeaveFromApi,
-  generateBalancesFromEmployees,
   computeOnboardingProgress,
   CONTACT_ROLES,
   orgApi,
 } from "../../shared/utils/organizationSettings";
 import { normalizeEmployeeList } from "../../shared/utils/employee";
+import LeaveBalancesPanel from "./LeaveBalancesPanel";
+import { useNavigate, useParams } from "react-router-dom";
+import Payroll from "../Manager/Payroll";
 
 // ─────────────────────────────────────────────
 // SHARED DESIGN TOKENS (matches Leave tab style)
@@ -603,23 +606,44 @@ export const PayrollSettingsTab = () => {
       const data  = await orgApi.calculatePayrollRun(runId, payrollSettings);
 
       if (data.success && data.data) {
-        // Backend returns a thin per-employee summary; reshape it into the
-        // PayrollCalculation rows the table here expects.
-        const calculations: PayrollCalculation[] = data.data.employees.map((emp: any) => ({
-          id:            emp.employeeId,
-          payrollRunId:  runId,
-          employeeId:    emp.employeeId,
-          name:          emp.name,
-          position:      emp.position,
-          basicSalary:   emp.grossPay,
-          allowances:    { housing: 0, transport: 0, medical: 0, other: 0, total: 0 },
-          overtime:      { hours: 0, rate: 1.5, amount: 0 },
-          commissions:   0,
-          grossEarnings: emp.grossPay,
-          deductions:    { paye: emp.deductions.paye, uif: emp.deductions.uif, sdl: 0, pension: 0, medicalAid: 0, other: 0, total: emp.totalDeductions },
-          netPay:        emp.netPay,
-          employerCosts: { uif: 0, sdl: 0, skillsLevy: 0, total: 0 },
-        }));
+        // The server sends each employee's hours, rates, pay and allowances (the same
+        // calculation as payslips); reshape them into the rows the table here shows.
+        // Overtime = approved overtime only. `commissions` carries weekend & public-holiday
+        // work, so Basic + Allowances + Overtime + Weekend & holiday = Gross.
+        const n = (v: unknown) => Number(v) || 0;
+        const r2 = (v: number) => Math.round(v * 100) / 100;
+        const calculations: PayrollCalculation[] = data.data.employees.map((emp: any) => {
+          const pay = emp.pay || {}, al = emp.allowances || {};
+          const allowances = {
+            housing: n(al.housing), transport: n(al.transport), medical: n(al.medical),
+            other: r2(n(al.communication) + n(al.other)), total: n(al.total),
+          };
+          const overtime = { hours: r2(n(emp.hours?.overtime)), rate: n(emp.rates?.overtime) || 1.5, amount: n(pay.overtime) };
+          const extraWork = r2(n(pay.weekend) + n(pay.holiday));
+          // Basic = hours worked at the normal rate plus paid leave; if the server didn't send the
+          // breakdown, whatever is left of the gross.
+          const basic = emp.pay
+            ? r2(n(pay.normal) + n(pay.annualLeave) + n(pay.sick))
+            : r2(n(emp.grossPay) - allowances.total - overtime.amount - extraWork);
+          return {
+            id:            emp.employeeId,
+            payrollRunId:  runId,
+            employeeId:    emp.employeeId,
+            name:          emp.name,
+            position:      emp.position,
+            basicSalary:   basic,
+            allowances,
+            overtime,
+            commissions:   extraWork,
+            grossEarnings: n(emp.grossPay),
+            deductions:    { paye: n(emp.deductions?.paye), uif: n(emp.deductions?.uif), sdl: 0, pension: 0, medicalAid: 0, other: 0, total: n(emp.totalDeductions) },
+            netPay:        n(emp.netPay),
+            employerCosts: {
+              uif: n(emp.deductions?.uifEmployer), sdl: n(emp.deductions?.sdl), skillsLevy: n(emp.deductions?.sdl),
+              total: r2(n(emp.deductions?.uifEmployer) + n(emp.deductions?.sdl)),
+            },
+          };
+        });
 
         setPayrollCalculations(calculations);
         setActivePayrollRun({
@@ -786,8 +810,9 @@ export const PayrollSettingsTab = () => {
                 <h6 className="fw-bold mb-3">Payroll Line Items</h6>
                 <div className="table-responsive rounded-3 border" style={{ maxHeight: "350px", overflowY: "auto" }}>
                   <Table hover striped size="sm" className="align-middle mb-0 bg-white">
-                    <thead className="bg-light sticky-top"><tr><th style={styleTh}>Employee</th><th style={styleTh} className="text-end">Basic</th><th style={styleTh} className="text-end">Allowances</th><th style={styleTh} className="text-end">Overtime</th><th style={styleTh} className="text-end">Gross</th><th style={styleTh} className="text-end">PAYE</th><th style={styleTh} className="text-end">UIF</th><th style={styleTh} className="text-end text-success">Net Pay</th></tr></thead>
-                    <tbody>{payrollCalculations.map((calc) => { const emp = realEmployees.find(e => e._id === calc.employeeId); const ex = emp ? detectExceptions(calc, emp) : []; return (<tr key={calc.id} className={ex.length > 0 ? "table-warning" : ""}><td style={styleTd}><div><span className="d-block fw-bold">{calc.name || calc.employeeId}</span><span className="text-muted small">{calc.position}</span></div></td><td style={styleTd} className="text-end">R {calc.basicSalary.toLocaleString()}</td><td style={styleTd} className="text-end">R {calc.allowances.total.toLocaleString()}</td><td style={styleTd} className="text-end">R {calc.overtime.amount.toLocaleString()}</td><td style={styleTd} className="text-end fw-bold">R {calc.grossEarnings.toLocaleString()}</td><td style={styleTd} className="text-end">R {calc.deductions.paye.toLocaleString()}</td><td style={styleTd} className="text-end">R {calc.deductions.uif.toLocaleString()}</td><td style={styleTd} className="text-end fw-bold text-success">R {calc.netPay.toLocaleString()}</td></tr>); })}</tbody>
+                    <thead className="bg-light sticky-top"><tr><th style={styleTh}>Employee</th><th style={styleTh} className="text-end">Basic</th><th style={styleTh} className="text-end">Allowances</th><th style={styleTh} className="text-end">Overtime</th><th style={styleTh} className="text-end">Weekend &amp; holiday</th><th style={styleTh} className="text-end">Gross</th><th style={styleTh} className="text-end">PAYE</th><th style={styleTh} className="text-end">UIF</th><th style={styleTh} className="text-end text-success">Net Pay</th></tr></thead>
+                    <tbody>{payrollCalculations.map((calc) => { const emp = realEmployees.find(e => e._id === calc.employeeId); const ex = emp ? detectExceptions(calc, emp) : []; return (<tr key={calc.id} className={ex.length > 0 ? "table-warning" : ""}><td style={styleTd}><div><span className="d-block fw-bold">{calc.name || calc.employeeId}</span><span className="text-muted small">{calc.position}</span></div></td><td style={styleTd} className="text-end">R {calc.basicSalary.toLocaleString()}</td><td style={styleTd} className="text-end">R {calc.allowances.total.toLocaleString()}</td><td style={styleTd} className="text-end">{calc.overtime.amount > 0 ? <>R {calc.overtime.amount.toLocaleString()}<span className="d-block text-muted small">{calc.overtime.hours} h × {calc.overtime.rate}</span></> : <span className="text-muted">—</span>}</td><td style={styleTd} className="text-end">{calc.commissions > 0 ? `R ${calc.commissions.toLocaleString()}` : <span className="text-muted">—</span>}</td><td style={styleTd} className="text-end fw-bold">R {calc.grossEarnings.toLocaleString()}</td><td style={styleTd} className="text-end">R {calc.deductions.paye.toLocaleString()}</td><td style={styleTd} className="text-end">R {calc.deductions.uif.toLocaleString()}</td><td style={styleTd} className="text-end fw-bold text-success">R {calc.netPay.toLocaleString()}</td></tr>); })}</tbody>
+                    <tfoot className="bg-light fw-bold">{(() => { const sum = (f: (c: PayrollCalculation) => number) => Math.round(payrollCalculations.reduce((s, c) => s + f(c), 0) * 100) / 100; const otHours = sum(c => c.overtime.hours); return (<tr><td style={styleTd}>Total</td><td style={styleTd} className="text-end">R {sum(c => c.basicSalary).toLocaleString()}</td><td style={styleTd} className="text-end">R {sum(c => c.allowances.total).toLocaleString()}</td><td style={styleTd} className="text-end">R {sum(c => c.overtime.amount).toLocaleString()}{otHours > 0 && <span className="d-block text-muted small fw-normal">{otHours} h approved</span>}</td><td style={styleTd} className="text-end">R {sum(c => c.commissions).toLocaleString()}</td><td style={styleTd} className="text-end">R {sum(c => c.grossEarnings).toLocaleString()}</td><td style={styleTd} className="text-end">R {sum(c => c.deductions.paye).toLocaleString()}</td><td style={styleTd} className="text-end">R {sum(c => c.deductions.uif).toLocaleString()}</td><td style={styleTd} className="text-end text-success">R {sum(c => c.netPay).toLocaleString()}</td></tr>); })()}</tfoot>
                   </Table>
                 </div>
               </div>
@@ -1104,107 +1129,6 @@ const CustomLeaveRow = ({ leave, onEdit, onDelete }: { leave: CustomLeaveType; o
   );
 };
 
-// ---- Employee Balances Table ----
-const EmployeeBalancesTable = ({ balances, leaveTypes, customLeaveTypes }: { balances: LeaveBalance[]; leaveTypes: LeaveTypeConfig[]; customLeaveTypes: CustomLeaveType[]; }) => {
-  const [expandedRow, setExpandedRow] = useState<string | null>(null);
-  const enabledTypes = leaveTypes.filter(lt => lt.enabled);
-  const ths: React.CSSProperties = { padding: "10px 12px", fontSize: "11px", fontWeight: 700, color: "#718096", backgroundColor: "#F7FAFC", borderBottom: "2px solid #EDF2F7", textTransform: "uppercase", letterSpacing: "0.05em", whiteSpace: "nowrap" };
-  const tds: React.CSSProperties = { padding: "12px", fontSize: "13px", color: "#2D3748", borderBottom: "1px solid #EDF2F7", verticalAlign: "middle" };
-
-  const getBalance = (bal: LeaveBalance, typeId: string) => {
-    const raw = (bal as any)[typeId] as { opening: number; accrued: number; taken: number; planned: number } | undefined;
-    if (!raw) return null;
-    return { ...raw, closing: raw.opening + raw.accrued - raw.taken };
-  };
-
-  return (
-    <div style={{ overflowX: "auto", borderRadius: "8px", border: "1px solid #E2E8F0" }}>
-      <table style={{ width: "100%", borderCollapse: "collapse", minWidth: "700px" }}>
-        <thead>
-          <tr>
-            <th style={ths}>Employee</th>
-            {enabledTypes.map(lt => (
-              <th key={lt.id} style={{ ...ths, textAlign: "center" }}>
-                <span style={{ color: BCEA_META[lt.id]?.color }}>{BCEA_META[lt.id]?.label}</span>
-                <div style={{ fontWeight: 400, fontSize: "10px", color: "#A0AEC0", textTransform: "none" }}>Balance</div>
-              </th>
-            ))}
-            {customLeaveTypes.map(clt => (
-              <th key={clt.id} style={{ ...ths, textAlign: "center" }}>
-                <span style={{ color: clt.color, display: "inline-flex", alignItems: "center", gap: "5px", justifyContent: "center" }}>
-                  <LeaveIcon name={clt.icon} size={12} color={clt.color} /> {clt.name}
-                </span>
-                <div style={{ fontWeight: 400, fontSize: "10px", color: "#A0AEC0", textTransform: "none" }}>Balance</div>
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {balances.map((bal) => (
-            <React.Fragment key={bal.employeeId}>
-              <tr style={{ cursor: "pointer", backgroundColor: expandedRow === bal.employeeId ? "#F0F9FF" : "white" }} onClick={() => setExpandedRow(expandedRow === bal.employeeId ? null : bal.employeeId)}>
-                <td style={tds}>
-                  <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
-                    <div style={{ width: "32px", height: "32px", borderRadius: "50%", backgroundColor: C.primaryBg, display: "flex", alignItems: "center", justifyContent: "center", color: C.primary, fontWeight: 700, fontSize: "13px" }}>{bal.employeeName.charAt(0)}</div>
-                    <div><div style={{ fontWeight: 600, fontSize: "13px" }}>{bal.employeeName}</div><div style={{ fontSize: "11px", color: "#A0AEC0" }}>{bal.position} · {bal.department}</div></div>
-                  </div>
-                </td>
-                {enabledTypes.map(lt => {
-                  const b = getBalance(bal, lt.id);
-                  return <td key={lt.id} style={{ ...tds, textAlign: "center" }}>{b ? <span style={{ display: "inline-block", padding: "2px 8px", borderRadius: "12px", fontWeight: 600, fontSize: "12px", backgroundColor: b.closing > 0 ? "#D1FAE5" : "#FEE2E2", color: b.closing > 0 ? "#065F46" : "#991B1B" }}>{b.closing.toFixed(1)}</span> : <span style={{ color: "#CBD5E0" }}>—</span>}</td>;
-                })}
-                {customLeaveTypes.map(clt => (
-                  <td key={clt.id} style={{ ...tds, textAlign: "center" }}>
-                    <span style={{ display: "inline-block", padding: "2px 8px", borderRadius: "12px", fontWeight: 600, fontSize: "12px", backgroundColor: `${clt.color}18`, color: clt.color }}>{clt.entitlementDays.toFixed(1)}</span>
-                  </td>
-                ))}
-              </tr>
-              {expandedRow === bal.employeeId && (
-                <tr>
-                  <td colSpan={enabledTypes.length + customLeaveTypes.length + 1} style={{ padding: 0, backgroundColor: "#F8FAFC" }}>
-                    <div style={{ padding: "16px 20px" }}>
-                      <p style={{ fontSize: "12px", fontWeight: 700, color: "#718096", marginBottom: "12px", textTransform: "uppercase", letterSpacing: "0.05em" }}>Leave Breakdown — {bal.employeeName}</p>
-                      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(170px, 1fr))", gap: "10px" }}>
-                        {enabledTypes.map(lt => {
-                          const b = getBalance(bal, lt.id); if (!b) return null;
-                          const color = BCEA_META[lt.id]?.color || C.primary;
-                          return (
-                            <div key={lt.id} style={{ padding: "12px", borderRadius: "8px", border: `1px solid ${color}22`, backgroundColor: "white" }}>
-                              <div style={{ fontSize: "11px", fontWeight: 700, color, marginBottom: "8px" }}>{BCEA_META[lt.id]?.label}</div>
-                              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "4px", fontSize: "12px" }}>
-                                <span style={{ color: "#A0AEC0" }}>Opening</span><span style={{ fontWeight: 600 }}>{b.opening.toFixed(1)}</span>
-                                <span style={{ color: "#A0AEC0" }}>Accrued</span><span style={{ fontWeight: 600, color: "#10B981" }}>+{b.accrued.toFixed(1)}</span>
-                                <span style={{ color: "#A0AEC0" }}>Taken</span><span style={{ fontWeight: 600, color: "#F59E0B" }}>-{b.taken.toFixed(1)}</span>
-                                <span style={{ color: "#A0AEC0" }}>Balance</span><span style={{ fontWeight: 700, color: b.closing > 0 ? "#0EA5E9" : "#EF4444" }}>{b.closing.toFixed(1)}</span>
-                              </div>
-                            </div>
-                          );
-                        })}
-                        {customLeaveTypes.map(clt => (
-                          <div key={clt.id} style={{ padding: "12px", borderRadius: "8px", border: `1px solid ${clt.color}22`, backgroundColor: "white" }}>
-                            <div style={{ fontSize: "11px", fontWeight: 700, color: clt.color, marginBottom: "8px", display: "flex", alignItems: "center", gap: "5px" }}>
-                              <LeaveIcon name={clt.icon} size={12} color={clt.color} /> {clt.name}
-                            </div>
-                            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "4px", fontSize: "12px" }}>
-                              <span style={{ color: "#A0AEC0" }}>Entitlement</span><span style={{ fontWeight: 600 }}>{clt.entitlementDays.toFixed(1)}</span>
-                              <span style={{ color: "#A0AEC0" }}>Taken</span><span style={{ fontWeight: 600, color: "#F59E0B" }}>0.0</span>
-                              <span style={{ color: "#A0AEC0" }}>Balance</span><span style={{ fontWeight: 700, color: clt.color }}>{clt.entitlementDays.toFixed(1)}</span>
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  </td>
-                </tr>
-              )}
-            </React.Fragment>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  );
-};
-
 // ---- Main Leave Settings Tab ----
 const LeaveSettingsTab = () => {
   const [activeSection, setActiveSection] = useState<"policy" | "custom" | "balances">("policy");
@@ -1214,36 +1138,15 @@ const LeaveSettingsTab = () => {
   const [leaveYearStart, setLeaveYearStart] = useState("January");
   const [leaveTypes, setLeaveTypes] = useState<LeaveTypeConfig[]>(DEFAULT_LEAVE_TYPES);
   const [customLeaveTypes, setCustomLeaveTypes] = useState<CustomLeaveType[]>([]);
-  const [balances, setBalances] = useState<LeaveBalance[]>([]);
-  const [realEmployees, setRealEmployees] = useState<any[]>([]);
-  const [loadingEmployees, setLoadingEmployees] = useState(true);
   const [showCustomModal, setShowCustomModal] = useState(false);
   const [editingLeave, setEditingLeave] = useState<CustomLeaveType | null>(null);
   const [saveSuccess, setSaveSuccess] = useState(false);
   const [saving, setSaving] = useState(false);
 
-  // Fetch real employees on component mount
+  // Load the leave policy on mount. (The Balances section loads live balances itself.)
   useEffect(() => {
-    fetchRealEmployeesForLeave();
     fetchLeavePolicy();
   }, []);
-
-  // Pull the live employee roster and synthesize accrual-based balances so
-  // the Balances tab can render before any explicit policy is saved.
-  const fetchRealEmployeesForLeave = async () => {
-    setLoadingEmployees(true);
-    try {
-      const data = await orgApi.loadEmployees();
-      if (data.success && data.data) {
-        setRealEmployees(data.data);
-        setBalances(generateBalancesFromEmployees(data.data));
-      }
-    } catch (error) {
-      console.error("Error fetching employees for leave:", error);
-    } finally {
-      setLoadingEmployees(false);
-    }
-  };
 
   // Load the full leave-policy list and map it onto our UI models (statutory
   // entries update existing rows, the rest become custom leave entries).
@@ -1488,15 +1391,11 @@ const LeaveSettingsTab = () => {
       {activeSection === "balances" && (
         <div style={cardStyle}>
           <div style={secTitle}><FaCalendarAlt style={{ color: "#0EA5E9" }} /> Employee Leave Balances</div>
-          <p style={{ fontSize: "13px", color: "#718096", marginBottom: "16px" }}>Click any employee row to expand their full leave breakdown. Balance = Opening + Accrued − Taken.</p>
-          {loadingEmployees ? (
-            <div style={{ display: "flex", justifyContent: "center", alignItems: "center", padding: "40px", fontSize: "14px", color: "#718096" }}>
-              <Spinner size="sm" style={{ marginRight: "10px" }} />
-              Loading employee data...
-            </div>
-          ) : (
-            <EmployeeBalancesTable balances={balances} leaveTypes={leaveTypes} customLeaveTypes={customLeaveTypes} />
-          )}
+          <p style={{ fontSize: "13px", color: "#718096", marginBottom: "16px" }}>
+            Live balances, the same as each employee's Leave page. Click a row for the breakdown and adjustment history.
+            Balance = Opening (carried over) + Accrued − Taken ± Adjusted. Use <strong>Adjust</strong> to add, subtract or set a balance, or <strong>Import spreadsheet</strong> for many at once.
+          </p>
+          <LeaveBalancesPanel />
         </div>
       )}
 
@@ -1509,20 +1408,31 @@ const LeaveSettingsTab = () => {
 // ============================================
 // MAIN ORGANIZATION SETTINGS PAGE
 // ============================================
+type SettingsTab = "company" | "hours" | "payroll" | "leave" | "documents";
+const SETTINGS_TABS: SettingsTab[] = ["company", "hours", "payroll", "leave", "documents"];
+
 export const OrganizationSettingsPage = () => {
-  const [activeTab, setActiveTab] = useState<"company" | "payroll" | "leave" | "documents">("company");
+  // Each tab has its own address, e.g. /owner/organization-settings/payroll.
+  const { tab } = useParams<{ tab?: string }>();
+  const navigate = useNavigate();
+  const requested = String(tab || "").toLowerCase();
+  const activeTab: SettingsTab = requested.startsWith("payrol")
+    ? "payroll"
+    : (SETTINGS_TABS.includes(requested as SettingsTab) ? (requested as SettingsTab) : "company");
+  const setActiveTab = (next: SettingsTab) => navigate(`/owner/organization-settings/${next}`);
 
   return (
     <PerformancePage maxWidth={1200}>
       <PageHero
         icon={<Building2 size={24} color="#fff" />}
         title="Organisation settings"
-        subtitle="Company profile, payroll rules, leave types, and documents."
+        subtitle="Company profile, working hours, payroll rules, leave types, and documents."
       />
       <div className="mb-4">
         <FilterTabs
           tabs={[
             { key: "company", label: "Company Details" },
+            { key: "hours", label: "Working Hours" },
             { key: "payroll", label: "Payroll" },
             { key: "leave", label: "Leave" },
             { key: "documents", label: "Documents Library" },
@@ -1532,7 +1442,9 @@ export const OrganizationSettingsPage = () => {
         />
       </div>
       {activeTab === "company" && <CompanyDetailsTab />}
-      {activeTab === "payroll" && <PayrollSettingsTab />}
+      {activeTab === "hours" && <WorkingHoursPanel />}
+      {/* The full Payroll page (runs, payslips, EMP201, settings) — formerly /owner/payroll. */}
+      {activeTab === "payroll" && <Payroll embedded />}
       {activeTab === "leave" && <LeaveSettingsTab />}
       {activeTab === "documents" && <DocumentsLibraryTab />}
     </PerformancePage>

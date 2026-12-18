@@ -44,9 +44,13 @@ export interface AttendanceRecord {
   clock_in:   string | null;
   clock_out:  string | null;
   work_hours: number | null;
+  /** Hours past the standard day, as calculated by the backend at clock-out. */
+  overtime_hours?: number | null;
   note?:      string;
   breaks?:            AttendanceBreak[];
   total_break_time?:  number;
+  /** Break minutes taken during overtime (after the standard day's work); from the server. */
+  overtime_break_minutes?: number;
 }
 
 export interface ClockState {
@@ -80,6 +84,9 @@ export interface ManagerAttendanceRecord {
   date:          string;
   breaks:            AttendanceBreak[];
   total_break_time:  number;
+  overtime_break_minutes?: number;
+  /** Hours past the standard day, from the server at clock-out. */
+  overtime_hours?: number | null;
 }
 
 export interface Employee {
@@ -134,6 +141,20 @@ export function pad2(n: number): string {
   return String(n).padStart(2, "0");
 }
 
+/**
+ * The backend stores "on-leave", "half-day" and "remote"; the page's filters,
+ * colours and counts use "leave", "half_day" and "present". Without this the
+ * Leave and Half-day filters never matched anything.
+ */
+export function normalizeAttendanceStatus(raw: unknown): AttendanceStatus {
+  const s = String(raw || "").toLowerCase().replace(/-/g, "_");
+  if (s === "on_leave" || s === "leave") return "leave";
+  if (s === "half_day") return "half_day";
+  if (s === "remote" || s === "present") return "present";
+  if (s === "late" || s === "absent" || s === "holiday") return s as AttendanceStatus;
+  return "present";
+}
+
 export function todayISO(): string {
   return toLocalDateStr(new Date());
 }
@@ -161,6 +182,18 @@ export function captureLocation(): Promise<{ latitude: number; longitude: number
       { enableHighAccuracy: true, timeout: 8000, maximumAge: 0 },
     );
   });
+}
+
+/** Label for a clock-out cell. An empty clock-out means different things
+ *  depending on whether the person clocked in and whether the day is over. */
+export function fmtClockOut(
+  clockOut: string | null | undefined,
+  clockIn: string | null | undefined,
+  date?: string | null,
+): string {
+  if (clockOut) return fmtTime(clockOut);
+  if (!clockIn) return "—";
+  return !date || date.slice(0, 10) === todayISO() ? "In progress" : "Not clocked out";
 }
 
 export function fmtTime(raw: string | null | undefined): string {
@@ -203,9 +236,13 @@ export function calcWorkHours(clockIn: string, clockOut: string): number {
 }
 
 /* ─────────────────────────────────────────────────────────────────────────
- * Work schedule (frontend-only, per-browser).
+ * Work schedule — stored on the SERVER per company (GET/PUT
+ * /attendance/work-schedule), so every user and device sees the same hours and
+ * the server marks late clock-ins with it. The browser copy below is only a
+ * cache so pages can show the hours instantly.
  *
- * Lets a Manager pin the expected arrival / departure time so that
+ * Lets the Owner (Organisation settings → Working Hours) pin the expected
+ * arrival / departure time so that
  * any employee whose clock-in is later than `arrivalTime + graceMinutes`
  * is automatically reclassified as "late" in the Manager Attendance UI.
  *
@@ -220,9 +257,25 @@ export interface WorkSchedule {
   graceMinutes:  number; // grace window after arrivalTime before "late"
 }
 
+/** Hours an employee must work in a day before the rest counts as overtime. */
+export const STANDARD_HOURS_PER_DAY = 8;
+
+/**
+ * Extra hours worked on a finished day. Uses the backend's figure (which follows
+ * the company's overtime settings) and falls back to hours past the standard day.
+ */
+export function extraHoursFor(record: AttendanceRecord, standardHours = STANDARD_HOURS_PER_DAY): number {
+  if (!record.clock_out) return 0;
+  const fromApi = Number(record.overtime_hours);
+  const extra = Number.isFinite(fromApi) && fromApi > 0
+    ? fromApi
+    : Math.max(0, (record.work_hours ?? 0) - standardHours);
+  return Math.round(extra * 100) / 100;
+}
+
 export const DEFAULT_WORK_SCHEDULE: WorkSchedule = {
-  arrivalTime:   "08:00",
-  departureTime: "17:00",
+  arrivalTime:   "08:30",
+  departureTime: "17:30",
   graceMinutes:  0,
 };
 
@@ -247,16 +300,55 @@ export function loadWorkSchedule(): WorkSchedule {
   }
 }
 
+/** Updates the browser cache and tells open pages (not the server). */
 export function saveWorkSchedule(s: WorkSchedule): void {
   if (typeof window === "undefined") return;
   window.localStorage.setItem(WORK_SCHEDULE_KEY, JSON.stringify(s));
   window.dispatchEvent(new CustomEvent<WorkSchedule>(WORK_SCHEDULE_EVENT, { detail: s }));
 }
 
-export function useWorkSchedule(): [WorkSchedule, (next: WorkSchedule) => void] {
+const authHeaders = (): Record<string, string> => {
+  const token = typeof window !== "undefined" ? window.localStorage.getItem("token") : null;
+  return { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) };
+};
+
+/** The company's working hours from the server (null if it can't be reached). */
+export async function fetchWorkSchedule(): Promise<WorkSchedule | null> {
+  try {
+    const res = await fetch(`${API_URL}/attendance/work-schedule`, { headers: authHeaders() });
+    if (!res.ok) return null;
+    const body = await res.json();
+    const d = body?.data;
+    if (!d?.arrivalTime) return null;
+    const schedule: WorkSchedule = { arrivalTime: d.arrivalTime, departureTime: d.departureTime, graceMinutes: Number(d.graceMinutes) || 0 };
+    saveWorkSchedule(schedule);
+    return schedule;
+  } catch {
+    return null;
+  }
+}
+
+/** Saves the company's working hours on the server (owner/admin/HR). Throws with the server's message. */
+export async function updateWorkSchedule(next: WorkSchedule): Promise<WorkSchedule> {
+  const res = await fetch(`${API_URL}/attendance/work-schedule`, {
+    method: "PUT",
+    headers: authHeaders(),
+    body: JSON.stringify(next),
+  });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(body?.message || "Working hours could not be saved.");
+  const d = body?.data || next;
+  const saved: WorkSchedule = { arrivalTime: d.arrivalTime, departureTime: d.departureTime, graceMinutes: Number(d.graceMinutes) || 0 };
+  saveWorkSchedule(saved);
+  return saved;
+}
+
+export function useWorkSchedule(): [WorkSchedule, (next: WorkSchedule) => Promise<WorkSchedule>] {
   const [schedule, setSchedule] = useState<WorkSchedule>(() => loadWorkSchedule());
   useEffect(() => {
     if (typeof window === "undefined") return;
+    // The server's hours replace the cached copy as soon as they arrive.
+    void fetchWorkSchedule().then(s => { if (s) setSchedule(s); });
     const onChange = (e: Event) => {
       const detail = (e as CustomEvent<WorkSchedule>).detail;
       if (detail) setSchedule(detail);
@@ -271,9 +363,10 @@ export function useWorkSchedule(): [WorkSchedule, (next: WorkSchedule) => void] 
       window.removeEventListener("storage", onStorage);
     };
   }, []);
-  const set = useCallback((next: WorkSchedule) => {
-    saveWorkSchedule(next);
-    setSchedule(next);
+  const set = useCallback(async (next: WorkSchedule) => {
+    const saved = await updateWorkSchedule(next);
+    setSchedule(saved);
+    return saved;
   }, []);
   return [schedule, set];
 }
@@ -316,10 +409,22 @@ export function isCurrentMonth(dateStr: string): boolean {
   return d.getMonth() === now.getMonth() && d.getFullYear() === now.getFullYear();
 }
 
-function matchesDateRange(dateStr: string, range: DateRangeKey): boolean {
-  const d = new Date(dateStr), now = new Date();
+/**
+ * Does a "YYYY-MM-DD" date fall in the chosen range? Shared by the personal and
+ * team attendance pages so they always agree. Compared as calendar days.
+ */
+export function matchesDateRange(dateStr: string, range: DateRangeKey | string): boolean {
+  if (!dateStr) return range === "all";
+  const [y, m, day] = dateStr.split("-").map(Number);
+  const d = new Date(y, (m || 1) - 1, day || 1); // local calendar day
+  const now = new Date();
   if (range === "today")      return dateStr === todayISO();
-  if (range === "week")       return d >= addDays(now, -7);
+  if (range === "week") {
+    // This week: Monday to today (not "the last 7 days").
+    const monday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    monday.setDate(monday.getDate() - ((monday.getDay() + 6) % 7));
+    return dateStr >= toLocalDateStr(monday) && dateStr <= todayISO();
+  }
   if (range === "month")      return isCurrentMonth(dateStr);
   if (range === "last_month") {
     const lm = new Date(now.getFullYear(), now.getMonth() - 1, 1);
@@ -378,21 +483,50 @@ function formatBreakDetails(breaks: AttendanceBreak[] | undefined): string {
   return breaks.map(b => `${b.type || "break"}:${b.duration || 0}m`).join("; ");
 }
 
-export function exportEmployeeCSV(records: AttendanceRecord[]): void {
-  const header = "Date,Status,Clock In,Clock Out,Work Hours,Total Break Time (minutes),Break Details,Note";
-  const rows = records.map(r =>
-    [r.date, r.status, r.clock_in ?? "N/A", r.clock_out ?? "N/A",
-     r.work_hours ?? "N/A", r.total_break_time ?? 0, formatBreakDetails(r.breaks), r.note ?? ""].map(v => `"${v}"`).join(",")
-  );
+/**
+ * Break minutes taken during overtime. The server works this out (stored at
+ * clock-out, or from the break times for older records); overtime starts once
+ * the standard day's hours have been WORKED (break time isn't work).
+ */
+export function overtimeBreakMinutes(r: { overtime_break_minutes?: number | null }): number {
+  return Math.round(Number(r.overtime_break_minutes) || 0);
+}
+
+export function exportEmployeeCSV(
+  records: AttendanceRecord[],
+  /** Overtime requests by day, for the Overtime Status column. */
+  overtimeByDate?: Map<string, { status: string; hours?: number }>,
+): void {
+  const header = "Date,Status,Clock In,Clock Out,Work Hours,Overtime Hours,Overtime Status,Total Break Time (minutes),Breaks During Overtime (minutes),Break Details,Note";
+  const STATUS_LABELS: Record<string, string> = { approved: "Approved", rejected: "Rejected", cancelled: "Cancelled", pending: "Pending" };
+  const statusLabel = (r: AttendanceRecord, extra: number) => {
+    const request = overtimeByDate?.get(r.date);
+    if (request) {
+      const label = STATUS_LABELS[String(request.status || "").toLowerCase()] || "Pending";
+      return request.hours ? `${label} (${request.hours} h requested)` : label;
+    }
+    return extra > 0 ? "Not requested" : "";
+  };
+  const rows = records.map(r => {
+    const extra = extraHoursFor(r);
+    return [r.date, r.status, r.clock_in ?? "N/A", r.clock_out ?? "N/A",
+     r.work_hours ?? "N/A", extra > 0 ? extra.toFixed(2) : 0, statusLabel(r, extra),
+     r.total_break_time ?? 0, overtimeBreakMinutes(r), formatBreakDetails(r.breaks), r.note ?? ""].map(v => `"${v}"`).join(",");
+  });
   triggerDownload(`my-attendance-${todayISO()}.csv`, [header, ...rows].join("\n"), "text/csv");
 }
 
 export function exportManagerCSV(records: ManagerAttendanceRecord[]): void {
-  const header = "Employee Code,Name,Department,Position,Status,Clock In,Clock Out,Work Hours,Total Break Time (minutes),Break Details,Date";
+  const header = "Employee Code,Name,Department,Position,Status,Clock In,Clock Out,Work Hours,Overtime Hours,Total Break Time (minutes),Breaks During Overtime (minutes),Break Details,Date";
+  // From the server at clock-out; blank while the shift is still open.
+  const overtimeOf = (r: ManagerAttendanceRecord) =>
+    !r.clock_out ? ""
+      : typeof r.overtime_hours === "number" ? r.overtime_hours
+        : r.work_hours != null ? Math.max(0, Math.round((r.work_hours - STANDARD_HOURS_PER_DAY) * 100) / 100) : "N/A";
   const rows = records.map(r =>
     [r.employee_code, r.full_name, r.department, r.position,
      r.status, r.clock_in ?? "N/A", r.clock_out ?? "N/A",
-     r.work_hours ?? "N/A", r.total_break_time ?? 0, formatBreakDetails(r.breaks), r.date].map(v => `"${v}"`).join(",")
+     r.work_hours ?? "N/A", overtimeOf(r), r.total_break_time ?? 0, overtimeBreakMinutes(r), formatBreakDetails(r.breaks), r.date].map(v => `"${v}"`).join(",")
   );
   triggerDownload(`attendance_export_${todayISO()}.csv`, [header, ...rows].join("\n"), "text/csv");
 }
@@ -408,6 +542,7 @@ export function exportSingleRecord(row: ManagerAttendanceRecord): void {
     `Clock Out:  ${row.clock_out ?? "N/A"}`,
     `Work Hours: ${row.work_hours != null ? row.work_hours + "h" : "N/A"}`,
     `Total Break Time: ${row.total_break_time ?? 0}m`,
+    `Breaks During Overtime: ${overtimeBreakMinutes(row)}m`,
     `Break Details: ${formatBreakDetails(row.breaks) || "None"}`,
   ].join("\n");
   triggerDownload(`attendance_${row.employee_code}_${row.date}.txt`, content, "text/plain");
@@ -425,6 +560,7 @@ export function printAttendance(records: ManagerAttendanceRecord[]): boolean {
 <td>${r.clock_out || '—'}</td>
        <td>${r.work_hours != null ? r.work_hours + "h" : "_"}</td>
        <td>${r.total_break_time != null ? r.total_break_time + "m" : "0m"}</td>
+       <td>${overtimeBreakMinutes(r)}m</td>
      </tr>`).join("");
 
   win.document.write(`<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8">
@@ -443,8 +579,8 @@ export function printAttendance(records: ManagerAttendanceRecord[]): boolean {
     <h1>Attendance Report</h1>
     <p>Generated: ${new Date().toLocaleString()} &nbsp;|&nbsp; Records: ${records.length}</p>
     <button class="no-print" onclick="window.print()">Print</button>
-    <table><thead>??<th>Employee</th><th>Code</th><th>Department</th>
-      <th>Status</th><th>Clock In</th><th>Clock Out</th><th>Hours</th><th>Break Time</th>
+    <table><thead><tr><th>Employee</th><th>Code</th><th>Department</th>
+      <th>Status</th><th>Clock In</th><th>Clock Out</th><th>Hours</th><th>Break Time</th><th>Breaks in Overtime</th>
      </tr></thead><tbody>${tableRows}</tbody></table>
     </body></html>`);
   win.document.close();
@@ -479,7 +615,8 @@ export function useEmployeeAttendance() {
   const fetchHistory = useCallback(async () => {
     try {
       const token = localStorage.getItem('token');
-      const response = await fetch(`${API_URL}/attendance`, {
+      // scope=mine: only this person's own attendance, even for managers, HR and owners.
+      const response = await fetch(`${API_URL}/attendance?scope=mine`, {
         headers: { 'Authorization': `Bearer ${token}` }
       });
       const data = await response.json();
@@ -532,12 +669,14 @@ export function useEmployeeAttendance() {
         return {
           id: item.attendance_id ?? item.id ?? index,
           date: dateStr,
-          status: item.status,
+          status: normalizeAttendanceStatus(item.status),
           clock_in: formatApiTime(item.clock_in || item.clockInTime),
           clock_out: formatApiTime(item.clock_out || item.clockOutTime),
           work_hours: item.totalHours || item.hours_worked,
+          overtime_hours: item.overtime_hours ?? item.overtimeHours ?? null,
           breaks: Array.isArray(item.breaks) ? item.breaks : [],
           total_break_time: item.total_break_time ?? 0,
+          overtime_break_minutes: typeof item.overtime_break_minutes === "number" ? item.overtime_break_minutes : undefined,
         };
       });
       setRecords(transformed);
@@ -900,13 +1039,15 @@ export function useManagerAttendance() {
             full_name: fullName,
             department: dept,
             position: position,
-            status: item.status,
+            status: normalizeAttendanceStatus(item.status),
             clock_in: formatApiTime(item.clockInTime || item.clock_in),
             clock_out: formatApiTime(item.clockOutTime || item.clock_out),
             work_hours: item.totalHours ?? item.hours_worked ?? item.work_hours ?? null,
             date: dateStr,
             breaks: Array.isArray(item.breaks) ? item.breaks : [],
             total_break_time: item.total_break_time ?? 0,
+            overtime_break_minutes: typeof item.overtime_break_minutes === "number" ? item.overtime_break_minutes : undefined,
+            overtime_hours: typeof item.overtime_hours === "number" ? item.overtime_hours : null,
           };
         });
         
@@ -999,10 +1140,11 @@ export function useManagerAttendance() {
           employee_id: String(emp._id).trim(),
           employee_code: emp.employeeId,
           full_name: `${emp.firstName} ${emp.lastName}`,
-          department: emp.department?.name || 'Department',
+          // Departments are stored as text on the employee (an object on some older records).
+          department: (typeof emp.department === 'object' ? emp.department?.name : emp.department) || '-',
           position: emp.position,
           email: emp.email,
-          status: emp.status,
+          status: emp.employmentStatus || emp.status,
         }));
         setEmployees(transformed);
         const depts = Array.from(new Set(transformed.map(e => e.department))) as string[];
@@ -1052,30 +1194,50 @@ export function useManagerAttendance() {
   const scheduledStats = useMemo<AttendanceStats>(() => {
     const present = scheduledTodayAttendance.filter(r => r.status === "present" || r.status === "half_day").length;
     const late    = scheduledTodayAttendance.filter(r => r.status === "late").length;
-    const absent  = scheduledTodayAttendance.filter(r => r.status === "absent").length;
-    const total   = scheduledTodayAttendance.length;
+    // Out of everyone who should be at work: all active employees (once loaded),
+    // not just the people who have a record today (that showed 1/1 = 100%).
+    const activeEmployees = employees.filter(e => !["terminated", "resigned", "inactive", "suspended"].includes(String(e.status || "").toLowerCase())).length;
+    const total   = activeEmployees || scheduledTodayAttendance.length;
+    const onLeave = scheduledTodayAttendance.filter(r => r.status === "leave").length;
+    const absent  = Math.max(0, total - present - late - onLeave);
     return {
       totalEmployees:  total,
-      todayPresent:    present,
+      todayPresent:    present + late,
       todayAbsent:     absent,
       todayLate:       late,
       todayPercentage: total ? Math.round(((present + late) / total) * 100) : 0,
       monthlyAverage:  stats.monthlyAverage,
     };
-  }, [scheduledTodayAttendance, stats.monthlyAverage]);
+  }, [scheduledTodayAttendance, employees, stats.monthlyAverage]);
 
   const filtered = useMemo(() => {
-    const pool = filters.dateRange === "today" ? scheduledTodayAttendance : scheduledAllHistory;
+    let pool = filters.dateRange === "today" ? scheduledTodayAttendance : scheduledAllHistory;
+    // Someone who didn't clock in today has no record, so "Absent · Today" used to
+    // show nobody. Add them as absent rows (everyone without a record today).
+    if (filters.status === "absent" && filters.dateRange === "today") {
+      const today = todayISO();
+      const withRecord = new Set(scheduledTodayAttendance.map(r => String(r.employee_id)));
+      const missing = employees
+        .filter(e => !["terminated", "resigned", "inactive", "suspended"].includes(String(e.status || "").toLowerCase()))
+        .filter(e => !withRecord.has(String(e.employee_id)))
+        .map(e => ({
+          employee_id: e.employee_id, employee_code: e.employee_code || "-", full_name: e.full_name || "Unknown",
+          department: e.department || "-", position: e.position || "-", status: "absent" as AttendanceStatus,
+          clock_in: null, clock_out: null, work_hours: null, date: today, breaks: [], total_break_time: 0,
+        } as unknown as ManagerAttendanceRecord));
+      pool = [...pool, ...missing];
+    }
+    const q = filters.search.trim().toLowerCase();
     return pool.filter(r => {
-      const matchSearch = !filters.search ||
-        r.full_name.toLowerCase().includes(filters.search.toLowerCase()) ||
-        r.employee_code.toLowerCase().includes(filters.search.toLowerCase());
+      const matchSearch = !q ||
+        String(r.full_name || "").toLowerCase().includes(q) ||
+        String(r.employee_code || "").toLowerCase().includes(q);
       const matchStatus = !filters.status || r.status === filters.status;
       const matchDept = filters.dept === "all" || r.department === filters.dept;
       const matchDate = matchesDateRange(r.date, filters.dateRange);
       return matchSearch && matchStatus && matchDept && matchDate;
     });
-  }, [scheduledTodayAttendance, scheduledAllHistory, filters]);
+  }, [scheduledTodayAttendance, scheduledAllHistory, filters, employees]);
 
   const noClockInList = useMemo(() => {
     const todayIds = new Set(todayAttendance.map(r => r.employee_id));
@@ -1158,6 +1320,10 @@ export function useManagerAttendance() {
     noClockInList, showNoClockIn, setShowNoClockIn,
     filters, setSearch, setStatus, setDateRange, setDept, clearFilters,
     filtered,
+    // Shown when the table is empty, so "Leave · Today" doesn't look broken.
+    emptyMessage: filters.dateRange === "today" && filters.status
+      ? `No one is ${filters.status === "leave" ? "on leave" : statusLabel(filters.status)} today. Choose This Week, This Month or All Time to see other days.`
+      : "No records match your filters.",
     quickFilterPresent, quickFilterAbsent, quickFilterWeek,
     handleRefresh, handleExportCSV, handlePrint, handleExportRecord,
     selectedRow, setSelectedRow,

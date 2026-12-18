@@ -11,6 +11,7 @@ import PhoneInput from "../../shared/components/PhoneInput";
 import { C } from "../../shared/utils/employee";
 import { Users } from "lucide-react";
 import { PageHero, perfBtnHero } from "./managerUi";
+import { onboardingErrorMessage } from "../../shared/utils/onboardingAccess";
 
 function generateRandomEmployeeCode(): string {
   const year = new Date().getFullYear();
@@ -735,7 +736,8 @@ function ManageEmployeesContent() {
           window.location.href = '/login';
           return;
         }
-        throw new Error(`HTTP ${res.status}`);
+        // Show the server's reason (e.g. not allowed, duplicate email, missing fields).
+        throw new Error(await onboardingErrorMessage(res));
       }
       
       const data = await res.json();
@@ -749,7 +751,7 @@ function ManageEmployeesContent() {
       }
     } catch (error) {
       console.error('Error processing queue:', error);
-      alert('Error processing employees. Please try again.');
+      alert(error instanceof Error && error.message ? error.message : 'Error processing employees. Please try again.');
     }
 
     if (!showSuccess?.includes('Network error')) {
@@ -766,7 +768,7 @@ function ManageEmployeesContent() {
     const draftData = { name: draftName, queue, timestamp: new Date().toISOString() };
 
     try {
-      const DRAFT_API = 'https://employee-evaluation-kago-e63baae4d822.herokuapp.com/api/v1/onboarding/save-draft';
+      const DRAFT_API = `${import.meta.env.VITE_API_URL || 'https://employee-evaluation-kago-e63baae4d822.herokuapp.com/api/v1'}/onboarding/save-draft`;
       const token = localStorage.getItem('token');
       const res = await fetch(DRAFT_API, {
         method: 'POST',

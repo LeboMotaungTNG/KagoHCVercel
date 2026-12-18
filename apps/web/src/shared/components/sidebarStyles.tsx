@@ -191,6 +191,17 @@ export const SidebarHoverStyle: React.FC = () => (
     body.vertical-collpsed .kago-sidebar {
       overflow: visible !important;
     }
+    /* The template makes the collapsed sidebar position:absolute, so it scrolled up
+       with the page and disappeared. Keep it pinned like the expanded one (desktop;
+       the mobile menu has its own positioning below 992px). */
+    @media (min-width: 993px) {
+      body.vertical-collpsed .kago-sidebar {
+        position: fixed !important;
+        top: 0 !important;
+        bottom: 0 !important;
+        height: 100vh !important;
+      }
+    }
     body.vertical-collpsed .kago-sidebar .h-100 {
       overflow: visible !important;
     }
@@ -267,6 +278,31 @@ export const SidebarHoverStyle: React.FC = () => (
       z-index: 30;
       box-shadow: 4px 8px 20px rgba(0, 0, 0, 0.35);
       border-radius: 0 8px 8px 0;
+    }
+
+    /* Desktop, minimized: behave like the expanded sidebar — it stays put while the page
+       scrolls, and its own icon list scrolls and stops at the last item. The pop-out
+       sub-menus are position:fixed so the scrolling list doesn't cut them off; with
+       top:auto a fixed box sits where it would normally be (just under its icon), and
+       the negative margin lines it up with the icon instead. */
+    @media (min-width: 993px) {
+      body.vertical-collpsed .kago-sidebar .h-100 {
+        overflow-x: hidden !important;
+        overflow-y: auto !important;
+        overscroll-behavior: contain;
+      }
+      body.vertical-collpsed .kago-sidebar #sidebar-menu {
+        padding-bottom: 24px;
+      }
+      body.vertical-collpsed .kago-sidebar #sidebar-menu > ul > li:hover > .sub-menu {
+        position: fixed !important;
+        left: 70px;
+        top: auto !important;
+        margin-top: -52px !important;
+        max-height: calc(100vh - 24px);
+        overflow-y: auto;
+        z-index: 1100;
+      }
     }
 
     .kago-page-content {

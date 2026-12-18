@@ -8,6 +8,7 @@ import {
   STATUS_COLORS,
   badgeStyle,
   fmtTime,
+  fmtClockOut,
   pad2,
   addDays,
   isWeekend,
@@ -319,7 +320,7 @@ function DetailsModal({ row, onClose, onExport }: { row: ManagerAttendanceRecord
             { label: "Position", value: asText(row.position) },
             { label: "Status", value: <span style={{ display: "inline-block", padding: "3px 12px", borderRadius: 20, fontSize: 12, fontWeight: 700, textTransform: "capitalize", ...badgeStyle(row.status) }}>{row.status.replace("_", " ")}</span> },
             { label: "Clock In",  value: fmtTime(row.clock_in)  || "—" },
-            { label: "Clock Out", value: fmtTime(row.clock_out) || "—" },
+            { label: "Clock Out", value: fmtClockOut(row.clock_out, row.clock_in, row.date) },
             { label: "Work Hours", value: row.work_hours != null ? `${row.work_hours.toFixed(1)}h` : "—" },
             { label: "Date", value: row.date || "—" },
           ].map(({ label, value }) => (
@@ -427,7 +428,7 @@ function AttendanceContent() {
     departments, stats,
     noClockInList, showNoClockIn, setShowNoClockIn,
     filters, setSearch, setStatus, setDateRange, setDept, clearFilters,
-    filtered,
+    filtered, emptyMessage,
     quickFilterPresent, quickFilterAbsent, quickFilterWeek,
     handleRefresh, handleExportCSV, handlePrint, handleExportRecord,
     selectedRow, setSelectedRow,
@@ -499,7 +500,7 @@ function AttendanceContent() {
                               <span style={{ display: "inline-block", padding: "3px 12px", borderRadius: 20, fontSize: 12, fontWeight: 700, textTransform: "capitalize", ...badgeStyle(row.status) }}>{row.status.replace("_", " ")}</span>
                             </td>
                             <td style={{ padding: "13px 16px", fontSize: 14, color: "#667085", fontVariantNumeric: "tabular-nums" }}>{fmtTime(row.clock_in)}</td>
-                            <td style={{ padding: "13px 16px", fontSize: 14, color: "#667085", fontVariantNumeric: "tabular-nums" }}>{fmtTime(row.clock_out)}</td>
+                            <td style={{ padding: "13px 16px", fontSize: 14, color: "#667085", fontVariantNumeric: "tabular-nums" }}>{fmtClockOut(row.clock_out, row.clock_in, row.date)}</td>
                             <td style={{ padding: "13px 16px", fontSize: 14 }}>
                               {row.work_hours != null ? <strong style={{ color: "#1d2939" }}>{row.work_hours.toFixed(1)}h</strong> : <span style={{ color: "#9ca3af" }}>—</span>}
                             </td>
@@ -609,7 +610,7 @@ function AttendanceContent() {
                     </tr></thead>
                     <tbody>
                       {filtered.length === 0 ? (
-                        <tr><td colSpan={5} style={{ padding: "36px 16px", textAlign: "center", fontSize: 14, color: "#9ca3af" }}>No records match your filters.</td></tr>
+                        <tr><td colSpan={5} style={{ padding: "36px 16px", textAlign: "center", fontSize: 14, color: "#9ca3af" }}>{emptyMessage}</td></tr>
                       ) : filtered.map(row => (
                         <tr key={row.attendance_id} onClick={() => setSelectedRow(row)} style={{ borderBottom: "1px solid #f2f4f7", cursor: "pointer" }}
                           onMouseEnter={e => { (e.currentTarget as HTMLTableRowElement).style.background = "#f9fafb"; }}

@@ -4,6 +4,7 @@ import {
   saveEvaluationScores,
   scoreEvaluation,
   submitEvaluation,
+  submitToOwner,
 } from '../api/evaluations.api';
 import { updateGoalAssessedProgress } from '../utils/goalScoring';
 import type { Evaluation, EvaluationItem, SnapshotGoal } from '../types/evaluation';
@@ -94,14 +95,14 @@ export function useModeration(moderationId: string) {
   };
 
   const submitFinal = useCallback(async () => {
-    await persist();
-  
     if (!managerEval) return;
-  
-    const submitted = await submitEvaluation(managerEval._id);
-  
+    await persist();
+    // Moderations and reviews the owner assigned go to the owner for approval;
+    // only an old-style standalone draft is submitted the old way.
+    const submitted = managerEval.linkedEvaluationId || managerEval.status !== 'draft'
+      ? await submitToOwner(managerEval._id)
+      : await submitEvaluation(managerEval._id);
     setManagerEval(submitted);
-  
     return submitted;
   }, [persist, managerEval]);
 
@@ -113,9 +114,9 @@ export function useModeration(moderationId: string) {
   const getItem = (criterionId: string) => items.find((i) => i.criterionId === criterionId);
   const getSelfItem = (criterionId: string) => selfEval?.items.find((i) => i.criterionId === criterionId);
 
-  const locked =
-  managerEval?.status === 'submitted' ||
-  managerEval?.status === 'signed_off';
+  // Editable while being moderated or after the owner sent it back; locked once
+  // it's with the owner or decided.
+  const locked = !!managerEval && !['draft', 'manager_in_progress', 'changes_requested'].includes(managerEval.status);
 
   return {
     managerEval,
@@ -125,12 +126,10 @@ export function useModeration(moderationId: string) {
     comment,
 
     setComment: (v: string) => {
-  if (locked) return;
-
-  dirtyRef.current = true;
-  setComment(v);
-},
-
+      if (locked) return;
+      dirtyRef.current = true;
+      setComment(v);
+    },
     getItem,
     getSelfItem,
     setScore,
@@ -140,8 +139,8 @@ export function useModeration(moderationId: string) {
     saving,
     error,
     locked,
-    changesRequested: false,
-    ownerDecisionComment: undefined,
+    changesRequested: managerEval?.status === 'changes_requested',
+    ownerDecisionComment: managerEval?.ownerDecisionComment,
     save: persist,
     submitFinal,
   };
