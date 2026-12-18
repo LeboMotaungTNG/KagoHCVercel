@@ -17,6 +17,7 @@ import { canOnboardEmployees } from "../../shared/utils/onboardingAccess";
 import EmployeeExitPanel, { EXIT_TYPE_LABELS } from "../../shared/components/EmployeeExitPanel";
 import { canTerminateEmployees } from "../../shared/utils/terminationAccess";
 import { terminateEmployeeRecord } from "../../shared/utils/employeeTermination";
+import { TERMINATION_REASONS } from "../../shared/utils/terminationReasons";
 
 // --- Types (previously from admin/employee-profile.types) --------------------
 
@@ -1654,17 +1655,20 @@ function EmployeeProfileContent() {
 
                             <label style={{ display: "grid", gap: 6, fontSize: 14 }}>
                               Termination reason
-                              <textarea
-                                required
-                                minLength={3}
-                                maxLength={1000}
-                                rows={3}
-                                value={terminationReason}
-                                onChange={(event) => setTerminationReason(event.target.value)}
-                                disabled={isTerminating}
-                                placeholder="Provide the reason for termination"
-                                style={{ padding: 10, border: "1px solid #d0d5dd", borderRadius: 8 }}
-                              />
+                              <select
+  required
+  value={terminationReason}
+  onChange={(event) => setTerminationReason(event.target.value)}
+  disabled={isTerminating}
+  style={{ padding: 10, border: "1px solid #d0d5dd", borderRadius: 8 }}
+>
+  <option value="">Select a termination reason</option>
+  {TERMINATION_REASONS.map((reason) => (
+    <option key={reason} value={reason}>
+      {reason}
+    </option>
+  ))}
+</select>
                             </label>
                           </div>
 
