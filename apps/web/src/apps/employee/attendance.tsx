@@ -17,6 +17,7 @@ import {
   matchesDateRange,
   useEmployeeAttendance,
   extraHoursFor,
+  overtimeBreakMinutes,
 } from "../../shared/utils/attendance";
 import { orgApi, type OvertimeRequest } from "../../shared/utils/organizationSettings";
 import { normalizeOvertimeRequests, overtimeStatusPill } from "../../shared/components/overtimeUi";
@@ -693,7 +694,7 @@ const HistoryTable: React.FC<HistoryTableProps> = ({ records, onSelect, overtime
     return matchesDateRange(r.date, range);
   }), [records, status, search, range]);
 
-  const exportCSV = () => exportEmployeeCSV(filtered);
+  const exportCSV = () => exportEmployeeCSV(filtered, overtimeByDate);
 
   return (
     <div style={CARD}>
@@ -735,7 +736,7 @@ const HistoryTable: React.FC<HistoryTableProps> = ({ records, onSelect, overtime
         <table style={{ width: "100%", minWidth: 760, borderCollapse: "collapse" }}>
           <thead>
             <tr style={{ background: "#f9fafb", borderBottom: "1px solid #e4e7ec" }}>
-              {["Date","Status","Clock In","Clock Out","Hours","Extra Hours","Overtime"].map(h => (
+              {["Date","Status","Clock In","Clock Out","Hours","Breaks","Extra Hours","Overtime"].map(h => (
                 <th key={h} style={{ padding: "10px 16px", textAlign: "left", fontSize: 11, fontWeight: 700, color: "#9ca3af", textTransform: "uppercase", letterSpacing: 0.6 }}>{h}</th>
               ))}
             </tr>
@@ -743,7 +744,7 @@ const HistoryTable: React.FC<HistoryTableProps> = ({ records, onSelect, overtime
           <tbody>
             {filtered.length === 0 ? (
               <tr>
-                <td colSpan={7} style={{ padding: "36px 16px", textAlign: "center", fontSize: 14, color: "#9ca3af" }}>
+                <td colSpan={8} style={{ padding: "36px 16px", textAlign: "center", fontSize: 14, color: "#9ca3af" }}>
                   No records match your filters.
                 </td>
               </tr>
@@ -770,6 +771,17 @@ const HistoryTable: React.FC<HistoryTableProps> = ({ records, onSelect, overtime
                     {row.work_hours != null
                       ? <strong style={{ color: "#1d2939" }}>{row.work_hours.toFixed(2)}h</strong>
                       : <span style={{ color: "#9ca3af" }}>”</span>}
+                  </td>
+                  {/* Unpaid break time, and the part taken during overtime. */}
+                  <td style={{ padding: "13px 16px", fontSize: 14, color: "#667085", fontVariantNumeric: "tabular-nums" }}>
+                    {(row.total_break_time ?? 0) > 0 ? (
+                      <>
+                        {Math.round(row.total_break_time ?? 0)}m
+                        {overtimeBreakMinutes(row) > 0 && (
+                          <div style={{ fontSize: 12, color: C.amber, fontWeight: 600 }}>{overtimeBreakMinutes(row)}m in overtime</div>
+                        )}
+                      </>
+                    ) : <span style={{ color: "#9ca3af" }}>—</span>}
                   </td>
                   <OvertimeCells
                     row={row}
