@@ -1,3 +1,4 @@
+import { LANGUAGE_CHANGED } from "../../shared/i18n";
 import React, { useState, useEffect } from "react";
 import {
   Row, Col, Card, CardBody, Button, Input, Label,
@@ -230,6 +231,8 @@ const CompanyDetailsTab = () => {
       setIsEditing(false);
       setSaveSuccess(true);
       setTimeout(() => setSaveSuccess(false), 3000);
+      // Show the app in the company's (possibly new) System Language.
+      if (payload.language !== data.language) setTimeout(() => window.dispatchEvent(new Event(LANGUAGE_CHANGED)), 800);
     } catch { /* silent — UI stays in edit mode so the user can retry */ }
   };
 

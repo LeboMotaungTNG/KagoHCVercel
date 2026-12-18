@@ -3,6 +3,7 @@
  * for the logged-in employee. Visual language mirrors EmployeeProfilePage.
  */
 
+import { LANGUAGE_CHANGED } from "../../shared/i18n";
 import React, { useEffect, useMemo, useState } from "react";
 import { Helmet } from "react-helmet-async";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
@@ -453,6 +454,8 @@ const EmployeeSettingsPage: React.FC = () => {
       setSettings(draft);
       dispatchNotificationsUpdated();
       showToast("Settings saved.", "success");
+      // Switch the screens to the new language (after the message has shown).
+      if (draft.language !== settings.language) setTimeout(() => window.dispatchEvent(new Event(LANGUAGE_CHANGED)), 800);
     } catch {
       showToast("Could not save settings.", "error");
     } finally {

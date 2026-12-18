@@ -6,15 +6,20 @@ export interface NotificationSettings {
   emailDigest: boolean;
 }
 
+import { COMPANY_DEFAULT } from "../i18n/languages";
+
 export interface EmployeeSettings {
+  /** A language name, or "Company default" to follow Organisation settings. */
   language: string;
+  /** When the language was last saved here (older saves stored "English" meaning "not chosen"). */
+  languageSetAt?: number;
   timezone: string;
   dateFormat: string;
   notifications: NotificationSettings;
 }
 
 export const LANGUAGE_OPTIONS = [
-  "English", "Afrikaans", "isiZulu", "isiXhosa",
+  COMPANY_DEFAULT, "English", "Afrikaans", "isiZulu", "isiXhosa",
   "Sepedi", "Setswana", "Sesotho", "Xitsonga", "Other",
 ];
 
@@ -30,7 +35,7 @@ export const TIMEZONE_OPTIONS = [
 export const DATE_FORMAT_OPTIONS = ["DD/MM/YYYY", "YYYY-MM-DD", "MM/DD/YYYY"];
 
 export const DEFAULT_EMPLOYEE_SETTINGS: EmployeeSettings = {
-  language: "English",
+  language: COMPANY_DEFAULT,
   timezone: "Africa/Johannesburg",
   dateFormat: "DD/MM/YYYY",
   notifications: {
@@ -59,6 +64,8 @@ export const loadEmployeeSettings = (email?: string): EmployeeSettings => {
       };
     }
     const parsed = JSON.parse(raw) as Partial<EmployeeSettings>;
+    // Saved before languages worked: "English" was just the default, not a choice.
+    if (parsed.language === "English" && !parsed.languageSetAt) parsed.language = COMPANY_DEFAULT;
     return {
       ...DEFAULT_EMPLOYEE_SETTINGS,
       ...parsed,
@@ -77,6 +84,6 @@ export const loadEmployeeSettings = (email?: string): EmployeeSettings => {
 
 export const saveEmployeeSettings = (settings: EmployeeSettings, email?: string): void => {
   try {
-    localStorage.setItem(storageKey(email), JSON.stringify(settings));
+    localStorage.setItem(storageKey(email), JSON.stringify({ ...settings, languageSetAt: Date.now() }));
   } catch { /* ignore quota errors */ }
 };
