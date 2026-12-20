@@ -11,7 +11,7 @@ import SharedLayout from "./SharedLayout";
 import {
   C, SHADOW, SHADOW_L, R, FONT_NUM,
   type UserProfile, type TodayAttendance, type LeaveStatus, type LeaveRecord,
-  type LeaveBalance, type AttendanceStats, type BirthdayEntry,
+  type LeaveBalance, type AttendanceStats, type BirthdayEntry, type DashboardKpis, daysLeft,
   type PresenceState, type Teammate,
   PRESENCE_STYLES,
   greetingFor, longDate, fmtTime, fmtHMS, fmtDateRange,
@@ -350,98 +350,45 @@ const StatTile: React.FC<{
 
 const StatsGrid: React.FC<{
   balances: LeaveBalance[];
-  today: TodayAttendance;
-  stats: AttendanceStats;
-  teamOnLeaveCount: number;
-}> = ({ balances, today, stats, teamOnLeaveCount }) => {
-  const totalLeave   = balances.reduce((a, b) => a + Math.max(0, b.total - b.used), 0);
-  const pendingLeave = balances.length;
-  const monthHours   = today.work_hours ? (today.work_hours * 22).toFixed(0) : "0";
-  const target       = 176; // 22 working days * 8h
-  const pct          = Math.min(999, Math.round((Number(monthHours) / target) * 100));
+  kpis: DashboardKpis;
+}> = ({ balances, kpis }) => {
+  // Every tile uses the same source as the page it's compared with.
+  const fmt = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(1));
+  // "Annual leave" = annual leave available (the Annual card / Leave page). Adding
+  // sick, maternity etc. to it would give a meaningless total.
+  const annual = balances.find(b => b.key === "annual") || balances.find(b => /annual/i.test(b.type));
+  const sick = balances.find(b => b.key === "sick") || balances.find(b => /sick/i.test(b.type));
+  const left = (b: LeaveBalance) => fmt(Math.round(daysLeft(b) * 10) / 10);
+  const pct = kpis.monthTarget ? Math.min(999, Math.round((kpis.monthHours / kpis.monthTarget) * 100)) : 0;
+  const team = kpis.team;
+  const goals = kpis.goals;
 
   return (
     <div className="kg-stats-grid">
       <StatTile
-        label="Leave balance" value={`${totalLeave}d`}
-        sub={`${pendingLeave} pending requests`}
-        delta={{ up: true, text: `+${Math.max(0, totalLeave - 20)}` }}
+        label="Annual leave" value={annual ? `${left(annual)}d` : "—"}
+        sub={`${kpis.pendingLeave} pending request${kpis.pendingLeave === 1 ? "" : "s"}${sick ? ` · ${left(sick)} sick days left` : ""}`}
         icon={<Calendar size={20} />} iconBg={C.coralBg} iconColor={C.coral}
       />
       <StatTile
-        label="This month" value={`${monthHours}h`}
-        sub={`${pct}% of target`}
+        label="This month" value={`${fmt(kpis.monthHours)}h`}
+        sub={`${pct}% of ${kpis.monthTarget}h target`}
         delta={{ up: pct >= 80, text: `${pct}%` }}
         icon={<TrendingUp size={20} />} iconBg={C.greenBg} iconColor={C.green}
       />
       <StatTile
-        label="Team online" value={`${Math.max(0, 18 - teamOnLeaveCount)}/18`}
-        sub={`${teamOnLeaveCount} on leave today`}
+        label="Team online" value={team ? `${team.online}/${team.total}` : "—"}
+        sub={team ? `${team.onLeave} on leave today` : "Team not available"}
         icon={<Users size={20} />} iconBg={C.blueBg} iconColor={C.blue}
       />
       <StatTile
-        label="Goals progress" value={`${stats.rate}%`}
-        sub={`${stats.present} present · ${stats.late} late`}
-        delta={{ up: stats.rate >= 80, text: `${stats.rate}%` }}
+        label="Goals progress" value={goals && goals.total ? `${goals.average}%` : "—"}
+        sub={goals && goals.total ? `${goals.completed} of ${goals.total} goal${goals.total === 1 ? "" : "s"} completed` : "No goals assigned yet"}
         icon={<Target size={20} />} iconBg={C.pinkBg} iconColor={C.pink}
       />
     </div>
   );
 };
-
-const QUICK_ACTIONS: Array<{
-  label: string; icon: React.ReactNode; bg: string; color: string; badge?: string;
-}> = [
-  { label: "Payslip on WhatsApp", icon: <Receipt   size={20} />, bg: C.coralBg,  color: C.coral,  badge: "NEW" },
-  { label: "Book meeting room",   icon: <Video     size={20} />, bg: C.blueBg,   color: C.blue   },
-  { label: "Submit expense",      icon: <FileText  size={20} />, bg: C.greenBg,  color: C.green  },
-  { label: "Contact HR",          icon: <MessageCircle size={20} />, bg: C.pinkBg,   color: C.pink   },
-  { label: "Give kudos",          icon: <Sparkles  size={20} />, bg: C.amberBg,  color: C.amber  },
-  { label: "Browse courses",      icon: <GraduationCap size={20} />, bg: C.purpleBg, color: C.purple },
-];
-
-const QuickActionsCard: React.FC = () => (
-  <Card>
-    <SectionHead title="Quick actions" />
-    <div className="kg-actions-grid">
-      {QUICK_ACTIONS.map(a => (
-        <button
-          key={a.label}
-          style={{
-            border: `1px solid ${C.line}`, background: C.surface,
-            borderRadius: R.lg, padding: "16px 12px", cursor: "pointer",
-            display: "flex", flexDirection: "column", alignItems: "center", gap: 10,
-            transition: "transform .15s, box-shadow .15s, border-color .15s",
-            position: "relative",
-          }}
-          onMouseEnter={e => {
-            e.currentTarget.style.transform = "translateY(-2px)";
-            e.currentTarget.style.boxShadow = "0 6px 18px rgba(16,24,40,0.08)";
-            e.currentTarget.style.borderColor = a.color;
-          }}
-          onMouseLeave={e => {
-            e.currentTarget.style.transform = "";
-            e.currentTarget.style.boxShadow = "";
-            e.currentTarget.style.borderColor = C.line;
-          }}
-        >
-          {a.badge && (
-            <span style={{
-              position: "absolute", top: 10, right: 10,
-              fontSize: 9.5, fontWeight: 800, letterSpacing: 0.6,
-              background: C.coral, color: "#fff",
-              borderRadius: 999, padding: "2px 6px",
-            }}>{a.badge}</span>
-          )}
-          <IconBubble bg={a.bg} color={a.color} size={44}>{a.icon}</IconBubble>
-          <span style={{ fontSize: 12.5, fontWeight: 600, color: C.ink, textAlign: "center", lineHeight: 1.3 }}>
-            {a.label}
-          </span>
-        </button>
-      ))}
-    </div>
-  </Card>
-);
 
 function leaveCategoryIcon(type: string): React.ReactNode {
   const t = type.toLowerCase();
@@ -452,7 +399,7 @@ function leaveCategoryIcon(type: string): React.ReactNode {
 }
 
 const LeaveBalanceTile: React.FC<{ balance: LeaveBalance; gradient: string }> = ({ balance, gradient }) => {
-  const remaining = Math.max(0, balance.total - balance.used);
+  const remaining = daysLeft(balance); // same figure as the Leave page
   const pct = balance.total ? Math.min(100, (balance.used / balance.total) * 100) : 0;
   const label = balance.type.replace(/\s+leave$/i, "").trim();
 
@@ -684,7 +631,7 @@ const WhosAroundCard: React.FC<{
 
   const counts = roster.reduce(
     (a, r) => ((a[r.state]++), a),
-    { office: 0, remote: 0, leave: 0 } as Record<PresenceState, number>,
+    { office: 0, remote: 0, leave: 0, away: 0 } as Record<PresenceState, number>,
   );
 
   return (
@@ -976,7 +923,7 @@ const SimpleModal: React.FC<{
 const EmployeeDashboard: React.FC = () => {
   const navigate = useNavigate();
   const {
-    user, today, stats, balances, activeLeave, recentLeaves, teamOnLeave, birthdays, colleagues,
+    user, today, stats, balances, activeLeave, recentLeaves, teamOnLeave, birthdays, colleagues, kpis,
     loading, error, clockIn, clockOut,
   } = useEmployeeData();
 
@@ -988,8 +935,9 @@ const EmployeeDashboard: React.FC = () => {
       teamOnLeave,
       user?.email,
       user ? `${user.firstName || ""} ${user.lastName || ""}`.trim() : undefined,
+      kpis?.teamToday,
     ),
-    [colleagues, teamOnLeave, user],
+    [colleagues, teamOnLeave, user, kpis?.teamToday],
   );
 
   const onLeave = !!activeLeave || today.status === "leave";
@@ -1015,27 +963,22 @@ const EmployeeDashboard: React.FC = () => {
 
       <style>{`
         .kg-stats-grid   { display: grid; gap: 16px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
-        .kg-actions-grid { display: grid; gap: 12px; grid-template-columns: repeat(3, minmax(0, 1fr)); }
         .kg-leave-grid   { display: grid; gap: 12px; grid-template-columns: repeat(3, minmax(0, 1fr)); }
         .kg-row          { display: grid; gap: 20px; margin-bottom: 22px; }
         .kg-row-hero     { grid-template-columns: 1fr; }
-        .kg-row-pulse    { grid-template-columns: 1fr; }
         .kg-row-trio     { grid-template-columns: 1fr; }
         .kg-row-pair     { grid-template-columns: 1fr; }
         @media (max-width: 420px) {
           .kg-stats-grid,
           .kg-leave-grid   { grid-template-columns: 1fr; }
-          .kg-actions-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
         }
         @media (min-width: 1100px) {
           .kg-stats-grid   { grid-template-columns: repeat(4, minmax(0, 1fr)); }
           .kg-row-hero     { grid-template-columns: 2fr 1fr; }
-          .kg-row-pulse    { grid-template-columns: 1fr; }
           .kg-row-trio     { grid-template-columns: 1fr 1fr 1fr; }
           .kg-row-pair     { grid-template-columns: 1fr 1fr; }
         }
         @media (min-width: 1500px) {
-          .kg-actions-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
         }
       `}</style>
 
@@ -1064,11 +1007,7 @@ const EmployeeDashboard: React.FC = () => {
         </div>
 
         <div style={{ marginBottom: 22 }}>
-          <StatsGrid balances={balances} today={today} stats={stats} teamOnLeaveCount={teamOnLeave.length} />
-        </div>
-
-        <div className="kg-row kg-row-pulse">
-          <QuickActionsCard />
+          <StatsGrid balances={balances} kpis={kpis} />
         </div>
 
         <div className="kg-row kg-row-trio">

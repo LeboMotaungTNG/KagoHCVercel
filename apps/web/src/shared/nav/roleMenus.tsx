@@ -21,9 +21,27 @@ import type { AppShellNav } from "./types";
 export function navForRole(role: string): AppShellNav {
   if (role === "owner") return ownerNav;
   if (role === "auditor") return auditorNav;
-  if (role === "manager" || role === "admin" || role === "hr" || role === "hr_manager") return managerNav;
+  // Payroll is for the owner, HR and payroll officers only: managers and admins
+  // share HR's menu, so the Payroll link is removed for them.
+  if (role === "hr" || role === "hr_manager") return managerNav;
+  if (role === "manager" || role === "admin") return withoutPayroll(managerNav);
   if (role === "payroll_officer") return payrollOfficerNav;
   return employeeNav(role);
+}
+
+/** The same menu without any payroll links. */
+function withoutPayroll(nav: AppShellNav): AppShellNav {
+  const isPayroll = (to: string) => /\/payroll\b/.test(to);
+  return {
+    ...nav,
+    sections: nav.sections.map((section) => ({
+      ...section,
+      items: section.items
+        .filter((item) => item.kind !== "link" || !isPayroll(item.to))
+        .map((item) => (item.kind === "group" ? { ...item, children: item.children.filter((c) => !isPayroll(c.to)) } : item)),
+    })),
+    mobile: nav.mobile.filter((m) => !isPayroll(m.to)),
+  };
 }
 
 const employeeNav = (role: string): AppShellNav => ({
@@ -136,8 +154,10 @@ const managerNav: AppShellNav = {
       label: "Work",
       items: [
         { kind: "link", to: "/manager", label: "Dashboard", icon: Home, exact: true },
-        { kind: "link", to: "/manager/attendance", label: "Attendance", icon: Calendar },
-        { kind: "link", to: "/manager/leave-requests", label: "Leave Requests", icon: ClipboardList },
+        { kind: "link", to: "/manager/my-attendance", label: "My Attendance", icon: Clock },
+        { kind: "link", to: "/manager/attendance", label: "Team Attendance", icon: Calendar },
+        { kind: "link", to: "/manager/my-leave", label: "My Leave", icon: Calendar },
+        { kind: "link", to: "/manager/leave-requests", label: "Team Leave", icon: ClipboardList },
       ],
     },
     {
@@ -168,6 +188,7 @@ const managerNav: AppShellNav = {
           label: "Performance",
           icon: TrendingUp,
           children: [
+            { to: "/manager/my-performance", label: "My performance" },
             { to: "/manager/performance", label: "Team reviews", match: ["/manager/moderate"] },
             { to: "/manager/team-goals", label: "Team goals" },
             { to: "/manager/insights", label: "Insights" },
@@ -198,9 +219,13 @@ const ownerNav: AppShellNav = {
       label: "Work",
       items: [
         { kind: "link", to: "/owner", label: "Dashboard", icon: Home, exact: true },
-        { kind: "link", to: "/owner/leave", label: "Leave Requests", icon: ClipboardList },
-        { kind: "link", to: "/owner/attendance", label: "Attendance", icon: Calendar },
-        { kind: "link", to: "/owner/payroll", label: "Payroll", icon: Banknote },
+        { kind: "link", to: "/owner/my-leave", label: "My Leave", icon: Calendar },
+        { kind: "link", to: "/owner/leave", label: "Team Leave", icon: ClipboardList },
+        { kind: "link", to: "/manager/overtime-approvals", label: "Overtime Approvals", icon: Clock },
+        { kind: "link", to: "/manager/team-overtime", label: "Overtime History", icon: TrendingUp },
+        { kind: "link", to: "/owner/my-attendance", label: "My Attendance", icon: Clock },
+        { kind: "link", to: "/owner/attendance", label: "Team Attendance", icon: Calendar },
+        { kind: "link", to: "/owner/organization-settings/payroll", label: "Payroll", icon: Banknote },
         { kind: "link", to: "/delegations", label: "Delegations", icon: ShieldCheck },
       ],
     },

@@ -27,8 +27,13 @@ export default function FrameworkBuilderPage() {
     saving,
     liveErrors,
     validation,
+    saveMessage,
+    saveError,
+    serverErrors,
     updateCriterionMarks,
     updateCategoryMarks,
+    updateCategoryName,
+    updateCriterionName,
     save,
     validate,
     publish,
@@ -50,6 +55,13 @@ export default function FrameworkBuilderPage() {
   if (!framework) return <div className="p-4" style={{ color: C.bad }}>Framework not found.</div>;
 
   const canPublish = liveErrors.length === 0 && framework.status === 'draft';
+  const canSave = !saving; // never silently greyed out: clicking explains what to fix
+  // Running total of the active categories, shown next to Save.
+  const categoryTotal = framework.categories
+    .filter((c) => (c as { isActive?: boolean }).isActive !== false)
+    .reduce((sum, c) => sum + (Number(c.maxMarks) || 0), 0);
+  const targetTotal = framework.totalMaxMarks || 100;
+  const totalGap = targetTotal - categoryTotal;
   const isPublished = framework.status === 'published';
   const canAssign = isPublished && Boolean(department.trim()) && !assigning;
 
@@ -64,7 +76,7 @@ export default function FrameworkBuilderPage() {
     try {
       await assign({ scope: 'department', department: department.trim() });
       setAssignMessage(
-        `Assigned to “${department.trim()}”. Employees with that department can use this framework.`
+        `Assigned to “${department.trim()}”. Employees in that department use this framework; any of their self-reviews that weren't final are reopened with it so they can be redone (accepted reviews are unchanged). The previous department no longer has access.`
       );
     } catch (err) {
       setAssignError(err instanceof Error ? err.message : 'Failed to assign framework');
@@ -78,23 +90,50 @@ export default function FrameworkBuilderPage() {
       <PageHero
         icon={<Layers size={24} color="#fff" />}
         title={framework.name}
-        subtitle="Adjust category and criterion weights, validate the framework, then publish and assign it."
+        subtitle="Edit names and marks, then save. Changes to the active framework apply to new reviews; reviews already started keep their version."
         badge={{
           value: `v${framework.version}`,
           label: isPublished ? 'PUBLISHED' : 'DRAFT',
         }}
         actions={
           <>
-            <button type="button" onClick={() => save()} disabled={saving} style={perfBtnHero}>
+            <span
+              aria-live="polite"
+              style={{
+                alignSelf: 'center', fontSize: 13, fontWeight: 700, padding: '6px 10px', borderRadius: 8,
+                background: totalGap === 0 ? 'rgba(255,255,255,0.18)' : '#fff7ed',
+                color: totalGap === 0 ? '#fff' : '#9a3412',
+              }}
+            >
+              Total {categoryTotal} / {targetTotal}
+              {totalGap > 0 ? ` · add ${totalGap}` : totalGap < 0 ? ` · remove ${-totalGap}` : ' ✓'}
+            </span>
+            <button
+              type="button"
+              onClick={() => void save()}
+              disabled={!canSave}
+              title={liveErrors.length ? `${liveErrors.length} problem(s) to fix — click Save to see them` : undefined}
+              style={{ ...perfBtnHero, opacity: canSave ? 1 : 0.5, cursor: canSave ? 'pointer' : 'not-allowed' }}
+            >
               {saving ? 'Saving…' : 'Save'}
             </button>
             <button type="button" onClick={() => validate()} style={perfBtnHero}>
               Validate
             </button>
+            {isPublished ? (
+              // Already active: there's nothing to publish — Save applies changes as the next version.
+              <span
+                title="This framework is already active. Saving applies your changes as the next version for new reviews."
+                style={{ ...perfBtnHero, cursor: 'default', opacity: 0.85 }}
+              >
+                Active · Save applies changes
+              </span>
+            ) : (
             <button
               type="button"
               onClick={() => publish()}
               disabled={!canPublish}
+              title={canPublish ? 'Make this framework available to employees' : 'Fix the problems listed below, then publish'}
               style={{
                 ...perfBtnHero,
                 opacity: canPublish ? 1 : 0.5,
@@ -103,6 +142,7 @@ export default function FrameworkBuilderPage() {
             >
               Publish
             </button>
+            )}
           </>
         }
       />
@@ -120,7 +160,7 @@ export default function FrameworkBuilderPage() {
           <div className="d-flex align-items-start gap-2">
             <AlertTriangle size={16} style={{ marginTop: 2, flexShrink: 0 }} />
             <div>
-              <div style={{ fontWeight: 700, marginBottom: 4 }}>Fix before publishing</div>
+              <div style={{ fontWeight: 700, marginBottom: 4 }}>Fix before saving</div>
               <ul className="mb-0 ps-3">
                 {liveErrors.map((err) => (
                   <li key={err}>{err}</li>
@@ -128,6 +168,16 @@ export default function FrameworkBuilderPage() {
               </ul>
             </div>
           </div>
+        </AlertBanner>
+      )}
+
+      {saveMessage && <AlertBanner tone="ok">{saveMessage}</AlertBanner>}
+      {saveError && (
+        <AlertBanner tone="danger">
+          <div style={{ fontWeight: 700 }}>{saveError}</div>
+          {serverErrors.length > 0 && (
+            <ul className="mb-0 ps-3">{serverErrors.map((e) => <li key={e}>{e}</li>)}</ul>
+          )}
         </AlertBanner>
       )}
 
@@ -146,20 +196,25 @@ export default function FrameworkBuilderPage() {
         const categoryMismatch = critSum !== cat.maxMarks;
 
         return (
-          <SectionCard key={cat._id} title={cat.name}>
-            <div className="d-flex justify-content-end align-items-center gap-2 mb-3">
-              <span style={{ fontSize: 12, color: C.muted, fontWeight: 600 }}>Category max</span>
+          <SectionCard key={cat._id} title={cat.name?.trim() || 'Untitled category'}>
+            <div className="d-flex justify-content-between align-items-center gap-2 mb-3 flex-wrap">
               <input
-                type="number"
                 className="form-control form-control-sm"
-                style={{
-                  width: 80,
-                  borderRadius: 8,
-                  borderColor: categoryMismatch ? C.bad : C.line,
-                }}
-                value={cat.maxMarks}
-                onChange={(e) => updateCategoryMarks(cat._id, Number(e.target.value))}
+                aria-label="Category name"
+                placeholder="Category name"
+                style={{ flex: '1 1 220px', borderRadius: 8, borderColor: cat.name?.trim() ? C.line : C.bad }}
+                value={cat.name}
+                maxLength={120}
+                onChange={(e) => updateCategoryName(cat._id, e.target.value)}
               />
+              {/* A category's marks are always the sum of its criteria (edit the criteria below). */}
+              <span
+                title="Calculated from the criteria below"
+                style={{ fontSize: 13, color: categoryMismatch ? C.bad : C.text, fontWeight: 700, whiteSpace: 'nowrap' }}
+              >
+                Category total: {cat.maxMarks} marks
+                <span style={{ fontWeight: 500, color: C.muted }}> (sum of its criteria)</span>
+              </span>
             </div>
 
             {cat.criteria.map((crit) => (
@@ -168,11 +223,22 @@ export default function FrameworkBuilderPage() {
                 className="d-flex justify-content-between align-items-center py-2"
                 style={{ borderTop: `1px solid ${C.line}` }}
               >
-                <span style={{ fontSize: 13, color: C.text }}>{crit.name}</span>
+                <input
+                  className="form-control form-control-sm"
+                  aria-label="Criterion name"
+                  placeholder="Criterion name"
+                  style={{ flex: '1 1 auto', marginRight: 12, borderRadius: 8, borderColor: crit.name?.trim() ? C.line : C.bad }}
+                  value={crit.name}
+                  maxLength={160}
+                  onChange={(e) => updateCriterionName(cat._id, crit._id, e.target.value)}
+                />
                 <input
                   type="number"
                   className="form-control form-control-sm"
-                  style={{ width: 70, borderRadius: 8, borderColor: C.line }}
+                  aria-label="Criterion marks"
+                  min={1}
+                  step={1}
+                  style={{ width: 70, borderRadius: 8, borderColor: Number.isInteger(crit.maxMarks) && crit.maxMarks >= 1 ? C.line : C.bad }}
                   value={crit.maxMarks}
                   onChange={(e) => updateCriterionMarks(cat._id, crit._id, Number(e.target.value))}
                 />
