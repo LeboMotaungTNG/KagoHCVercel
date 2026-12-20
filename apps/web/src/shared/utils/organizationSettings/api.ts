@@ -282,6 +282,8 @@ export const statutoryToApi = (lt: LeaveTypeConfig) => ({
   daysTotal:         lt.entitlementDays,
   cycleYears:        Math.floor(lt.cycleLengthMonths / 12),
   requiresDoctorNote: lt.requiresMedCert,
+  // Sick note only for absences longer than this many days (BCEA: more than 2).
+  medCertAfterDays:  lt.medCertAfterDays,
 });
 
 /** Translate a CustomLeaveType into the backend's payload shape. */
@@ -293,6 +295,7 @@ export const customLeaveToApi = (c: CustomLeaveType) => ({
   carryOver:          c.carryOverAllowed,
   maxAccrual:         c.maxCarryOverDays,
   requiresDoctorNote: c.requiresProof,
+  proofDescription:   c.proofDescription,
   requiresApproval:   c.requiresApproval,
   paidPercentage:     c.isPaid ? 100 : 0,
   applicableTo:       ["permanent", "contract", "probation"],

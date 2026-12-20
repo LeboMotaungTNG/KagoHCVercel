@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
+import { LeaveAttachmentsPanel, documentRequirement, type LeaveDocumentRule } from "./LeaveAttachments";
 import { C } from "../utils/employee";
 import { createPortal } from "react-dom";
 import {
@@ -77,7 +78,7 @@ function AlertBanner({ message, type, onClose }: { message: string; type: AlertT
 // ─── Leave Details Modal ──────────────────────────────────────────────────────
 
 function LeaveDetailsModal({
-  leave, onClose, onApprove, onReject, approving, getLabel, canAct, approveLabel,
+  leave, onClose, onApprove, onReject, approving, getLabel, canAct, approveLabel, documentRule,
 }: {
   leave: LeaveRequest;
   onClose: () => void;
@@ -87,6 +88,8 @@ function LeaveDetailsModal({
   getLabel: (t: string) => string;
   canAct: boolean;
   approveLabel: string;
+  /** The leave type's sick-note / document rule. */
+  documentRule?: LeaveDocumentRule;
 }) {
   useEffect(() => {
     document.body.style.overflow = "hidden";
@@ -136,14 +139,16 @@ function LeaveDetailsModal({
               <InfoCell label="Duration" value={`${leave.total_days} day(s)`}/>
               <InfoCell label="Dates"    value={`${formatDate(leave.start_date)} – ${formatDate(leave.end_date)}`} full/>
               <InfoCell label="Reason"   value={leave.reason} full/>
-              {leave.attachment_path && (
-                <div style={{ gridColumn: "1 / -1" }}>
-                  <p style={{ margin: "0 0 4px", fontSize: 11, color: "#98a2b3", textTransform: "uppercase", letterSpacing: .3 }}>Document</p>
-                  <a href={leave.attachment_path} target="_blank" rel="noopener noreferrer" style={{ fontSize: 13, color: C.primary, fontWeight: 500, textDecoration: "none" }}>
-                    📎 View attachment
-                  </a>
-                </div>
-              )}
+              <div style={{ gridColumn: "1 / -1" }}>
+                <p style={{ margin: "0 0 4px", fontSize: 11, color: "#98a2b3", textTransform: "uppercase", letterSpacing: .3 }}>Supporting documents</p>
+                <LeaveAttachmentsPanel
+                  leaveId={leave._id}
+                  attachments={leave.attachments}
+                  legacyLink={leave.attachment_path}
+                  canAdd
+                  requirement={["rejected", "cancelled"].includes(String(leave.status)) ? null : documentRequirement(documentRule, Number(leave.total_days))}
+                />
+              </div>
             </InfoGrid>
           </Section>
 
@@ -352,6 +357,7 @@ export function LeaveManagement({ accent = C.primary, canReview = true, reviewSt
   // Dynamic label/style maps so custom owner-defined leave types render with
   // their proper name + color on the manager/owner side instead of raw slugs.
   const [dynamicLabels, setDynamicLabels] = useState<Record<string, string>>({});
+  const [documentRules, setDocumentRules] = useState<Record<string, LeaveDocumentRule>>({});
   const [dynamicStyles, setDynamicStyles] = useState<Record<string, React.CSSProperties>>({});
   const labelFor = (t: string) => LEAVE_TYPE_LABELS[t as LeaveType] || dynamicLabels[t] || t;
   const styleFor = (t: string) => LEAVE_TYPE_STYLES[t as LeaveType] || dynamicStyles[t] || { background: "#f3f4f6", color: "#374151" };
@@ -412,11 +418,14 @@ export function LeaveManagement({ accent = C.primary, canReview = true, reviewSt
         if (data?.success && Array.isArray(data.data)) {
           const labels: Record<string, string> = {};
           const styles: Record<string, React.CSSProperties> = {};
+          const rules: Record<string, LeaveDocumentRule> = {};
           data.data.forEach((t: any) => {
             labels[t.type] = t.name || t.type;
+            rules[t.type] = { requiresDocument: !!t.requiresDocument, documentAfterDays: Number(t.documentAfterDays) || 0, documentDescription: t.documentDescription || "" };
             if (t.color) styles[t.type] = { background: `${t.color}22`, color: t.color };
           });
           setDynamicLabels(labels);
+          setDocumentRules(rules);
           setDynamicStyles(styles);
         }
       } catch (err) {
@@ -728,6 +737,7 @@ export function LeaveManagement({ accent = C.primary, canReview = true, reviewSt
           getLabel={labelFor}
           canAct={canActOn(selectedLeave.status)}
           approveLabel={approveLabelFor(selectedLeave.status)}
+          documentRule={documentRules[selectedLeave.leave_type]}
         />
       )}
       {rejectTarget && (

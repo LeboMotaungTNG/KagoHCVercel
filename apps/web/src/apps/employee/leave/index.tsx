@@ -1,3 +1,4 @@
+import { uploadLeaveFile } from "../../../shared/components/LeaveAttachments";
 import React, { useEffect, useMemo, useState } from "react";
 import { Helmet } from "react-helmet-async";
 import { Calendar, CheckCircle2, Clock, Hourglass } from "lucide-react";
@@ -53,6 +54,8 @@ const EmployeeLeavePage: React.FC<{ embedded?: boolean }> = ({ embedded = false 
 
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
+  // Documents chosen on the form; uploaded right after the request is created.
+  const [files, setFiles] = useState<File[]>([]);
   const [message, setMessage] = useState<{ text: string; type: "success" | "error" } | null>(null);
   const [selectedRequest, setSelectedRequest] = useState<LeaveRequest | null>(null);
 
@@ -138,7 +141,13 @@ const EmployeeLeavePage: React.FC<{ embedded?: boolean }> = ({ embedded = false 
           const allowHalfDays = typeof policy.allowHalfDays === "boolean"
             ? policy.allowHalfDays
             : !["maternity", "parental", "adoption"].includes(policy.type);
-          return { type: policy.type, label, total, color, allowHalfDays };
+          return {
+            type: policy.type, label, total, color, allowHalfDays,
+            // When a sick note / supporting document is needed (from Organisation settings ▸ Leave).
+            requiresDocument: !!policy.requiresDocument,
+            documentAfterDays: Number(policy.documentAfterDays) || 0,
+            documentDescription: policy.documentDescription || "",
+          };
         });
 
         setAvailableLeaveTypes(leaveTypes);
@@ -387,11 +396,26 @@ const EmployeeLeavePage: React.FC<{ embedded?: boolean }> = ({ embedded = false 
       if (response.ok && data.success !== false) {
         const savedDays = Number(data?.data?.total_days ?? data?.data?.totalDays ?? formData.days);
         const dayText = `${savedDays} day${savedDays === 1 ? "" : "s"}`;
+        // Attach the chosen documents to the new request.
+        const newId = data?.data?._id || data?.data?.id;
+        const failed: string[] = [];
+        if (newId) {
+          for (const f of files) {
+            try { await uploadLeaveFile(String(newId), f); } catch (err: any) { failed.push(err.message); }
+          }
+        } else if (files.length) {
+          failed.push("Your documents couldn't be attached — open the request below and add them.");
+        }
+        setFiles([]);
+        const attached = files.length - failed.length;
+        const docText = attached > 0 ? ` ${attached} document${attached === 1 ? "" : "s"} attached.` : "";
         setMessage({
-          text: data?.warning
-            ? `Leave request submitted for ${dayText}. ${data.warning}`
-            : `Leave request submitted for ${dayText}. Your manager will review it first.`,
-          type: "success",
+          text: failed.length
+            ? `Leave request submitted for ${dayText}, but ${failed.length} document${failed.length === 1 ? "" : "s"} couldn't be attached: ${failed.join(" ")} Open the request below to try again.`
+            : data?.warning
+              ? `Leave request submitted for ${dayText}.${docText} ${data.warning}`
+              : `Leave request submitted for ${dayText}.${docText} Your manager will review it first.`,
+          type: failed.length ? "error" : "success",
         });
         setFormData({
           leaveType: availableLeaveTypes[0]?.type || "",
@@ -426,7 +450,14 @@ const EmployeeLeavePage: React.FC<{ embedded?: boolean }> = ({ embedded = false 
 
       {message && <Toast message={message.text} type={message.type} />}
       {selectedRequest && (
-        <LeaveRequestDetail request={selectedRequest} onClose={() => setSelectedRequest(null)} />
+        <LeaveRequestDetail
+          request={selectedRequest}
+          rule={availableLeaveTypes.find(t => t.type === selectedRequest.leave_type)}
+          onClose={() => setSelectedRequest(null)}
+          onAttachmentsChanged={(attachments) => {
+            setLeaveRequests(list => list.map(r => (r._id === selectedRequest._id ? { ...r, attachments } : r)));
+          }}
+        />
       )}
 
       <div style={{ maxWidth: 1100, margin: "0 auto" }}>
@@ -486,6 +517,8 @@ const EmployeeLeavePage: React.FC<{ embedded?: boolean }> = ({ embedded = false 
             onChange={handleInputChange}
             onSubmit={handleSubmit}
             onSetField={setFormField}
+            files={files}
+            onFilesChange={setFiles}
           />
         </div>
 

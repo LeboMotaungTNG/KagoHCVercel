@@ -3,6 +3,7 @@ import { CalendarPlus, Plus } from "lucide-react";
 import type { LeaveFormData, LeavePolicy } from "./types";
 import { C, labelStyle, inputStyle, selectStyle, textareaStyle, primaryBtn } from "./leaveStyles";
 import { Section } from "./leaveUiHelpers";
+import { LeaveFilePicker, documentRequirement } from "../../../shared/components/LeaveAttachments";
 
 interface Props {
   formData: LeaveFormData;
@@ -12,6 +13,9 @@ interface Props {
   onSubmit: (e: React.FormEvent) => void;
   /** Set one form field directly (used by the half-day choices). */
   onSetField?: (name: keyof LeaveFormData, value: string) => void;
+  /** Supporting documents to attach (sick note…). */
+  files?: File[];
+  onFilesChange?: (files: File[]) => void;
 }
 
 const DAY_PARTS: Array<{ value: LeaveFormData["dayPart"]; label: string; hint: string }> = [
@@ -85,8 +89,7 @@ const LeaveRequestForm: React.FC<Props> = ({
   submitting,
   onChange,
   onSubmit,
-  onSetField,
-}) => {
+  onSetField, files, onFilesChange}) => {
   const selectedType = availableLeaveTypes.find(t => t.type === formData.leaveType);
   const halfDaysAllowed = !!onSetField && selectedType?.allowHalfDays !== false;
   return (
@@ -188,6 +191,17 @@ const LeaveRequestForm: React.FC<Props> = ({
           required
         />
       </div>
+
+      {onFilesChange && (
+        <div style={{ marginTop: 16 }}>
+          <label style={labelStyle}>Supporting documents</label>
+          <LeaveFilePicker
+            files={files || []}
+            onChange={onFilesChange}
+            requirement={documentRequirement(selectedType, formData.startDate && formData.endDate ? formData.days : undefined)}
+          />
+        </div>
+      )}
 
       <button
         type="submit"

@@ -1,6 +1,7 @@
 import React, { useEffect } from "react";
 import { X, Clock } from "lucide-react";
 import type { LeaveRequest } from "./types";
+import { LeaveAttachmentsPanel, documentRequirement, type LeaveAttachment, type LeaveDocumentRule } from "../../../shared/components/LeaveAttachments";
 import { C, labelStyle } from "./leaveStyles";
 import {
   formatDate, formatDateTime, getLeaveTypeLabel,
@@ -10,6 +11,9 @@ import {
 interface Props {
   request: LeaveRequest;
   onClose: () => void;
+  /** The leave type's document rule, to say if a sick note is still needed. */
+  rule?: LeaveDocumentRule;
+  onAttachmentsChanged?: (attachments: LeaveAttachment[]) => void;
 }
 
 const InfoCell: React.FC<{ label: string; value: React.ReactNode; full?: boolean }> = ({
@@ -21,7 +25,7 @@ const InfoCell: React.FC<{ label: string; value: React.ReactNode; full?: boolean
   </div>
 );
 
-const LeaveRequestDetail: React.FC<Props> = ({ request, onClose }) => {
+const LeaveRequestDetail: React.FC<Props> = ({ request, onClose, rule, onAttachmentsChanged }) => {
   useEffect(() => {
     document.body.style.overflow = "hidden";
     return () => { document.body.style.overflow = ""; };
@@ -101,6 +105,18 @@ const LeaveRequestDetail: React.FC<Props> = ({ request, onClose }) => {
               }
             />
             <InfoCell label="Reason" value={request.reason} full />
+          </div>
+
+          <div style={{ marginBottom: 20 }}>
+            <p style={{ ...labelStyle, marginBottom: 6 }}>Supporting documents</p>
+            <LeaveAttachmentsPanel
+              leaveId={request._id}
+              attachments={request.attachments}
+              legacyLink={request.attachment_path}
+              canAdd={!["rejected", "cancelled"].includes(String(request.status))}
+              requirement={["rejected", "cancelled"].includes(String(request.status)) ? null : documentRequirement(rule, request.total_days)}
+              onChanged={onAttachmentsChanged}
+            />
           </div>
 
           {(request.managerApprovedAt || request.hrApprovedAt || request.reviewer_name || request.rejection_reason || request.managerRejectionReason || request.hrRejectionReason) && (
