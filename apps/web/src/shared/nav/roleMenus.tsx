@@ -203,6 +203,14 @@ const managerNav: AppShellNav = {
         { kind: "link", to: "/manager/payroll", label: "Payroll", icon: ClipboardList },
       ],
     },
+    {
+      // Their own account: language, password, notifications.
+      id: "manager-account",
+      label: "Account",
+      items: [
+        { kind: "link", to: "/employee/settings", label: "Settings", icon: Settings },
+      ],
+    },
   ],
   mobile: [
     { to: "/manager", label: "Home", icon: Home },
@@ -273,6 +281,15 @@ const ownerNav: AppShellNav = {
         { kind: "link", to: "/owner/organization-settings", label: "Organisation Settings", icon: Building2 },
         { kind: "link", to: "/owner/onboarding", label: "Onboarding", icon: Rocket },
         { kind: "link", to: "/owner/subscriptions", label: "Subscriptions", icon: Award },
+      ],
+    },
+    {
+      // The owner's own account (language, password, notifications) — separate
+      // from Organisation Settings, which is for the whole company.
+      id: "owner-account",
+      label: "Account",
+      items: [
+        { kind: "link", to: "/employee/settings", label: "My Settings", icon: Settings },
       ],
     },
   ],

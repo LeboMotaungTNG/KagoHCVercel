@@ -230,7 +230,9 @@ const ToggleRow: React.FC<{
 const SectionRail: React.FC<{
   active: SettingsSectionId;
   onSelect: (id: SettingsSectionId) => void;
-}> = ({ active, onSelect }) => (
+  /** Owners usually have no HR (employee) profile, so the link is hidden for them. */
+  showHrProfile?: boolean;
+}> = ({ active, onSelect, showHrProfile = true }) => (
   <div style={card}>
     <h3 style={{ margin: 0, fontSize: 14, fontWeight: 700, color: C.ink, letterSpacing: -0.2 }}>
       Settings
@@ -278,7 +280,7 @@ const SectionRail: React.FC<{
       })}
     </ol>
 
-    <div style={{ marginTop: 18, paddingTop: 18, borderTop: `1px solid ${C.line}` }}>
+    {showHrProfile && <div style={{ marginTop: 18, paddingTop: 18, borderTop: `1px solid ${C.line}` }}>
       <Link
         to="/employee/profile"
         style={{
@@ -292,7 +294,7 @@ const SectionRail: React.FC<{
         <span style={{ flex: 1 }}>Update HR profile</span>
         <ChevronRight size={14} color={C.faint} />
       </Link>
-    </div>
+    </div>}
   </div>
 );
 
@@ -567,7 +569,7 @@ const EmployeeSettingsPage: React.FC = () => {
                 alignItems: "flex-start",
               }}
             >
-              <SectionRail active={activeSection} onSelect={setActiveSection} />
+              <SectionRail active={activeSection} onSelect={setActiveSection} showHrProfile={String(user.role).toLowerCase() !== "owner"} />
 
               <div style={{ display: "flex", flexDirection: "column", gap: 22 }}>
                 {activeSection === "account" && (
@@ -585,10 +587,12 @@ const EmployeeSettingsPage: React.FC = () => {
                       <ReadOnlyField label="Role" value={user.role} />
                       <ReadOnlyField label="Last Login" value={formatLastLogin(user.lastLogin)} />
                     </FieldGrid>
-                    <p style={{ ...subtle, margin: "18px 0 0", lineHeight: 1.5 }}>
-                      To update personal, contact, or banking details, go to{" "}
-                      <Link to="/employee/profile" style={{ color: ACCENT, fontWeight: 600 }}>My Profile</Link>.
-                    </p>
+                    {String(user.role).toLowerCase() !== "owner" && (
+                      <p style={{ ...subtle, margin: "18px 0 0", lineHeight: 1.5 }}>
+                        To update personal, contact, or banking details, go to{" "}
+                        <Link to="/employee/profile" style={{ color: ACCENT, fontWeight: 600 }}>My Profile</Link>.
+                      </p>
+                    )}
                   </Section>
                 )}
 
