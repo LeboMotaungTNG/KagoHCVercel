@@ -32,6 +32,8 @@ export interface LeaveRequest {
   reviewed_at?: string;
   rejection_reason?: string;
   attachment_path?: string;
+  /** Sick notes and other supporting documents. */
+  attachments?: Array<{ id: string; fileName: string; mimeType?: string; fileSize?: number; uploadedAt?: string }>;
   managerApprovedBy?: string;
   managerApprovedAt?: string;
   managerRejectionReason?: string;
@@ -221,6 +223,7 @@ export function mapLeaveRequest(row: any): LeaveRequest {
     reviewed_at: row.reviewed_at,
     rejection_reason: row.rejection_reason || row.managerRejectionReason || row.hrRejectionReason,
     attachment_path: row.attachment_path || row.attachmentPath,
+    attachments: Array.isArray(row.attachments) ? row.attachments : [],
     managerApprovedBy: row.managerApprovedBy,
     managerApprovedAt: row.managerApprovedAt,
     managerRejectionReason: row.managerRejectionReason,

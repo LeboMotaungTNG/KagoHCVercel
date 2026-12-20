@@ -1,3 +1,4 @@
+import type { LeaveAttachment, LeaveDocumentRule } from "../../../shared/components/LeaveAttachments";
 import type { LeaveStatus } from "../../../shared/utils/LeaveUtils";
 
 export interface LeaveRequest {
@@ -18,9 +19,11 @@ export interface LeaveRequest {
   hrApprovedAt?: string;
   hrRejectionReason?: string;
   attachment_path?: string;
+  /** Sick notes and other supporting documents. */
+  attachments?: LeaveAttachment[];
 }
 
-export interface LeavePolicy {
+export interface LeavePolicy extends LeaveDocumentRule {
   type: string;
   name?: string;
   label?: string;

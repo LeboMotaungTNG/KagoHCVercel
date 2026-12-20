@@ -64,6 +64,7 @@ export function mapStatutoryFromApi(
       carryOverAllowed:  policy.carryOver || false,
       maxCarryOverDays:  policy.maxAccrual || 0,
       requiresMedCert:   policy.requiresDoctorNote || false,
+      medCertAfterDays:  typeof policy.medCertAfterDays === "number" ? policy.medCertAfterDays : lt.medCertAfterDays,
     };
   });
 }
@@ -82,7 +83,7 @@ export function mapCustomLeaveFromApi(policies: any[]): CustomLeaveType[] {
       cycleLengthMonths:    (p.cycleYears || 1) * 12,
       isPaid:               p.paidPercentage === 100,
       requiresProof:        p.requiresDoctorNote || false,
-      proofDescription:     "",
+      proofDescription:     p.proofDescription || "",
       carryOverAllowed:     p.carryOver || false,
       maxCarryOverDays:     p.maxAccrual || 0,
       requiresApproval:     p.requiresApproval !== false,
