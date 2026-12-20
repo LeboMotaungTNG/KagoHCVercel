@@ -229,12 +229,19 @@ const AppHeader: React.FC<{ role: string; title?: string; onLogout: () => void }
         <div className="d-flex align-items-center">
           <NotificationBell
             role={notificationRoleFor(role)}
-            settingsPath={
-              role === "employee" || role === "payroll_officer" || role === "line_manager"
-                ? "/employee/settings?section=notifications"
-                : undefined
-            }
+            settingsPath={role === "auditor" ? undefined : "/employee/settings?section=notifications"}
           />
+          {role !== "auditor" && (
+            <Link
+              to="/employee/settings"
+              className="btn header-item"
+              title="Settings"
+              aria-label="Settings"
+              style={{ display: "flex", alignItems: "center", color: "inherit" }}
+            >
+              <Settings size={18} />
+            </Link>
+          )}
           <div className="dropdown d-inline-block user-dropdown">
             <button
               type="button"
