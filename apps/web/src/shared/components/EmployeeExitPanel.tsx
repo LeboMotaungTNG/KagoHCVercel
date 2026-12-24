@@ -2,6 +2,8 @@ import React, { useCallback, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { API_URL } from "../utils/employee";
 import { canOnboardEmployees } from "../utils/onboardingAccess";
+import { canTerminateEmployees } from "../utils/terminationAccess";
+import { TERMINATION_REASONS, isTerminationReason } from "../utils/terminationReasons";
 
 /** Why someone left — must match the server's list. */
 export const EXIT_TYPE_LABELS: Record<string, string> = {
@@ -63,6 +65,9 @@ export interface ExitInfo {
   exitType?: string;
   terminationDate?: string;
   terminationReason?: string;
+  terminationNotes?: string;
+  retentionStatus?: string;
+  legalHold?: boolean;
   retainUntil?: string;
 }
 
@@ -71,7 +76,11 @@ const longDate = (iso?: string) =>
 
 /** "Resigned" for a leaver, otherwise null. */
 export const exitLabel = (info: ExitInfo): string | null =>
-  info.employmentStatus === "terminated" ? EXIT_TYPE_LABELS[info.exitType || ""] || "Left" : null;
+  info.employmentStatus === "terminated"
+    ? (isTerminationReason(info.terminationReason || "")
+        ? info.terminationReason || "Left"
+        : EXIT_TYPE_LABELS[info.exitType || ""] || "Left")
+    : null;
 
 const todayKey = () => new Date().toLocaleDateString("en-CA", { timeZone: "Africa/Johannesburg" });
 
@@ -91,7 +100,7 @@ interface Props {
  */
 const EmployeeExitPanel: React.FC<Props> = ({ employeeId, employeeName, info, onChanged, onError }) => {
   const [open, setOpen] = useState(false);
-  const [exitType, setExitType] = useState("");
+  const [selectedReason, setSelectedReason] = useState("");
   const [lastDay, setLastDay] = useState(todayKey());
   const [reason, setReason] = useState("");
   const [saving, setSaving] = useState(false);
@@ -102,6 +111,7 @@ const EmployeeExitPanel: React.FC<Props> = ({ employeeId, employeeName, info, on
   const [docsError, setDocsError] = useState("");
   const [addingDoc, setAddingDoc] = useState(false);
   const canManage = canOnboardEmployees();
+  const canTerminate = canTerminateEmployees();
   const left = info.employmentStatus === "terminated";
 
   const loadDocs = useCallback(async () => {
@@ -138,12 +148,25 @@ const EmployeeExitPanel: React.FC<Props> = ({ employeeId, employeeName, info, on
 
   const submit = async () => {
     setFormError("");
-    if (!exitType) return setFormError("Choose why they left.");
+    if (!canTerminate || saving) return;
+    if (!isTerminationReason(selectedReason)) {
+      return setFormError("Select a valid termination reason.");
+    }
     if (!lastDay) return setFormError("Choose their last working day.");
-    if (exitType === "other" && !reason.trim()) return setFormError("Type the reason they left.");
+
+    if (
+      ["Maternity/Adoption", "Transfer to another Branch"].includes(selectedReason) &&
+      !window.confirm("Confirm that employment has actually ended, rather than recording temporary leave or an internal transfer.")
+    ) {
+      return;
+    }
     setSaving(true);
     try {
-      const data = await post("offboard", { exitType, lastWorkingDay: lastDay, reason: reason.trim() });
+      const data = await post("terminate", {
+        terminationDate: lastDay,
+        terminationReason: selectedReason,
+        terminationNotes: reason.trim(),
+      });
       // Then the proof documents; one failing doesn't undo the rest.
       const failed: string[] = [];
       for (const p of pending) {
@@ -161,7 +184,7 @@ const EmployeeExitPanel: React.FC<Props> = ({ employeeId, employeeName, info, on
   };
 
   const reinstate = async () => {
-    if (!window.confirm(`Make ${employeeName} a current employee again? Their login will be switched back on.`)) return;
+    if (!window.confirm(`Make ${employeeName} a current employee again? Login access will be restored only when eligible.`)) return;
     try {
       const data = await post("reinstate");
       onChanged(data.data, data.message);
@@ -184,6 +207,7 @@ const EmployeeExitPanel: React.FC<Props> = ({ employeeId, employeeName, info, on
           {exitLabel(info)}{info.terminationDate ? ` — last day ${longDate(info.terminationDate)}` : ""}
         </div>
         {info.terminationReason && info.terminationReason !== exitLabel(info) && <div>Reason: {info.terminationReason}</div>}
+        {canManage && info.terminationNotes && <div>Notes: {info.terminationNotes}</div>}
         <div style={{ color: "#b42318" }}>
           Records kept{info.retainUntil ? ` until ${longDate(info.retainUntil)}` : " for 5 years"}. Their login is switched off.
         </div>
@@ -224,7 +248,7 @@ const EmployeeExitPanel: React.FC<Props> = ({ employeeId, employeeName, info, on
             {docsError && <div style={{ color: "#b42318", marginTop: 6 }}>{docsError}</div>}
           </div>
         )}
-        {canManage && (
+        {canTerminate && !info.legalHold && info.retentionStatus !== "pending_deletion" && (
           <button type="button" onClick={reinstate} style={{ ...btn("#fff", "#344054", "#d0d5dd"), marginTop: 10 }}>
             Reinstate
           </button>
@@ -233,7 +257,7 @@ const EmployeeExitPanel: React.FC<Props> = ({ employeeId, employeeName, info, on
     );
   }
 
-  if (!canManage) return null;
+  if (!canTerminate) return null;
   return (
     <>
       <button type="button" onClick={() => { setOpen(true); setFormError(""); setPending([]); }} style={btn("#fff", "#b42318", "#fda29b")}>
@@ -251,10 +275,10 @@ const EmployeeExitPanel: React.FC<Props> = ({ employeeId, employeeName, info, on
 
             <div style={{ marginBottom: 14 }}>
               <label style={label} htmlFor="exit-type">Why did they leave?</label>
-              <select id="exit-type" value={exitType} onChange={(e) => setExitType(e.target.value)} style={field}>
-                <option value="">Choose…</option>
-                {Object.entries(EXIT_TYPE_LABELS).map(([value, text]) => (
-                  <option key={value} value={value}>{value === "other" ? "Other (type the reason)" : text}</option>
+              <select id="exit-type" value={selectedReason} onChange={(e) => setSelectedReason(e.target.value)} style={field}>
+                <option value="">Select a termination reason</option>
+                {TERMINATION_REASONS.map((value) => (
+                  <option key={value} value={value}>{value}</option>
                 ))}
               </select>
             </div>
@@ -265,11 +289,12 @@ const EmployeeExitPanel: React.FC<Props> = ({ employeeId, employeeName, info, on
             </div>
 
             <div style={{ marginBottom: 14 }}>
-              <label style={label} htmlFor="exit-reason">{exitType === "other" ? "Reason" : "Notes (optional)"}</label>
+              <label style={label} htmlFor="exit-reason">Notes (optional)</label>
               <textarea id="exit-reason" rows={3} value={reason} maxLength={1000} onChange={(e) => setReason(e.target.value)}
-                placeholder={exitType === "other" ? "Type the reason they left" : "Anything HR should know"} style={{ ...field, resize: "vertical" }} />
+                placeholder="Add supporting termination details" style={{ ...field, resize: "vertical" }} />
             </div>
 
+            {canManage && (
             <div style={{ marginBottom: 14 }}>
               <span style={label}>Supporting documents (optional)</span>
               <div style={{ fontSize: 12, color: "#667085", marginBottom: 8 }}>
@@ -290,11 +315,17 @@ const EmployeeExitPanel: React.FC<Props> = ({ employeeId, employeeName, info, on
                 + Attach document
                 <input type="file" multiple accept=".pdf,.jpg,.jpeg,.png" style={{ display: "none" }} onChange={(e) => {
                   setFormError("");
-                  pickFiles(e.target.files, SUGGESTED_KIND[exitType] || "other", (add) => setPending((list) => [...list, ...add]));
+                  pickFiles(e.target.files, SUGGESTED_KIND[
+                    selectedReason === "Resigned" ? "resigned" :
+                    selectedReason === "Dismissed" ? "dismissed" :
+                    selectedReason === "Contract Expired" ? "contract_ended" :
+                    selectedReason === "Retired" ? "retired" : "other"
+                  ] || "other", (add) => setPending((list) => [...list, ...add]));
                   e.target.value = "";
                 }} />
               </label>
             </div>
+            )}
 
             {formError && <div style={{ marginBottom: 14, padding: "10px 12px", borderRadius: 8, background: "#fef3f2", border: "1px solid #fecdca", color: "#b42318", fontSize: 13 }}>{formError}</div>}
 

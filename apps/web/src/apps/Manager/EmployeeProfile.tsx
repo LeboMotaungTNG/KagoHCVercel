@@ -15,9 +15,6 @@ import { Users } from "lucide-react";
 import { PageHero } from "./managerUi";
 import { canOnboardEmployees } from "../../shared/utils/onboardingAccess";
 import EmployeeExitPanel, { EXIT_TYPE_LABELS } from "../../shared/components/EmployeeExitPanel";
-import { canTerminateEmployees } from "../../shared/utils/terminationAccess";
-import { terminateEmployeeRecord } from "../../shared/utils/employeeTermination";
-import { TERMINATION_REASONS } from "../../shared/utils/terminationReasons";
 
 // --- Types (previously from admin/employee-profile.types) --------------------
 
@@ -279,6 +276,9 @@ interface Employee {
   exitType?: string;
   terminationDate?: string;
   terminationReason?: string;
+  terminationNotes?: string;
+  retentionStatus?: string;
+  legalHold?: boolean;
   retainUntil?: string;
   startDate: string;
   workLocation: string;
@@ -425,7 +425,10 @@ const mapRawEmployee = (raw: any): Employee => {
     exitType: raw?.exitType || "",
     terminationDate: raw?.terminationDate || "",
     terminationReason: raw?.terminationReason || "",
-    retainUntil: raw?.retainUntil || "",
+    retainUntil: raw?.retentionUntil || raw?.retainUntil || "",
+    terminationNotes: raw?.terminationNotes || "",
+    retentionStatus: raw?.retentionStatus || "",
+    legalHold: raw?.legalHold === true,
     startDate: isoDate(raw?.startDate || raw?.hireDate || raw?.hire_date || raw?.employment_details?.hire_date),
     workLocation: raw?.workLocation || raw?.work_location || raw?.employment_details?.work_location || "",
     bankName: raw?.bankName || raw?.banking_details?.bank_name || "",
@@ -483,10 +486,6 @@ function EmployeeProfileContent() {
   const [pendingBankingRequest, setPendingBankingRequest] = useState<any>(null);
   const [isLoading, setIsLoading] = useState(() => Boolean(resolveProfileId(paramId)));
   const [isSaving, setIsSaving] = useState(false);
-  const [showTerminationForm, setShowTerminationForm] = useState(false);
-  const [terminationDate, setTerminationDate] = useState("");
-  const [terminationReason, setTerminationReason] = useState("");
-  const [isTerminating, setIsTerminating] = useState(false);
   const [alert, setAlert] = useState<Alert>({ show: false, type: 'info', message: '' });
   const [activeTab, setActiveTab] = useState('personal-info');
   const [relatedLeave, setRelatedLeave] = useState<any[]>([]);
@@ -838,39 +837,6 @@ function EmployeeProfileContent() {
     }
   };
 
-  const terminateEmployee = async () => {
-    if (!canTerminateEmployees()) {
-      showAlert("You do not have permission to terminate employees.", "error");
-      return;
-    }
-
-    if (!employee.id || employee.status === "terminated" || isTerminating) {
-      return;
-    }
-
-    setIsTerminating(true);
-
-    try {
-      await terminateEmployeeRecord(employee.id, {
-        terminationDate,
-        terminationReason,
-      });
-
-      setEmployee(prev => ({ ...prev, status: "terminated" }));
-      setShowTerminationForm(false);
-      setTerminationDate("");
-      setTerminationReason("");
-
-      showAlert("Employee terminated successfully.", "success");
-    } catch (error) {
-      showAlert(
-        error instanceof Error ? error.message : "Failed to terminate employee.",
-        "error"
-      );
-    } finally {
-      setIsTerminating(false);
-    }
-  };
 
   useEffect(() => {
     loadAllEmployees();
@@ -1517,6 +1483,9 @@ function EmployeeProfileContent() {
                               terminationDate: employee.terminationDate,
                               terminationReason: employee.terminationReason,
                               retainUntil: employee.retainUntil,
+                              terminationNotes: employee.terminationNotes,
+                              retentionStatus: employee.retentionStatus,
+                              legalHold: employee.legalHold,
                             }}
                             onChanged={(updated, message) => {
                               setEmployee(prev => ({
@@ -1525,7 +1494,10 @@ function EmployeeProfileContent() {
                                 exitType: updated?.exitType || "",
                                 terminationDate: updated?.terminationDate || "",
                                 terminationReason: updated?.terminationReason || "",
-                                retainUntil: updated?.retainUntil || "",
+                                retainUntil: updated?.retentionUntil || updated?.retainUntil || "",
+                                terminationNotes: updated?.terminationNotes || "",
+                                retentionStatus: updated?.retentionStatus || "",
+                                legalHold: updated?.legalHold === true,
                               }));
                               showAlert(message, 'success');
                               loadAllEmployees();
@@ -1588,123 +1560,8 @@ function EmployeeProfileContent() {
                         >
                           <IconPerson /> Edit profile
                         </button>
-                      {canTerminateEmployees() && employee.status?.toLowerCase() !== "terminated" && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setTerminationDate("");
-                            setTerminationReason("");
-                            setShowTerminationForm(true);
-                          }}
-                          disabled={isTerminating}
-                          style={{
-                            display: "flex",
-                            alignItems: "center",
-                            gap: 8,
-                            borderRadius: 8,
-                            border: "1px solid #b42318",
-                            background: "#fff",
-                            padding: "10px 16px",
-                            fontSize: 14,
-                            fontWeight: 600,
-                            color: "#b42318",
-                            cursor: isTerminating ? "not-allowed" : "pointer"
-                          }}
-                        >
-                          Terminate Employee
-                        </button>
-                      )}
                       </div>
 
-                      {showTerminationForm && canTerminateEmployees() && employee.status?.toLowerCase() !== "terminated" && (
-                        <form
-                          onSubmit={(event) => {
-                            event.preventDefault();
-                            void terminateEmployee();
-                          }}
-                          style={{
-                            marginTop: 16,
-                            padding: 20,
-                            border: "1px solid #fda29b",
-                            borderRadius: 10,
-                            background: "#fffbfa"
-                          }}
-                        >
-                          <h4 style={{ margin: "0 0 8px", color: "#912018" }}>
-                            Confirm Employee Termination
-                          </h4>
-
-                          <p style={{ fontSize: 14, color: "#475467" }}>
-                            You are about to terminate employment for <strong>{employee.fullName}</strong>.
-                            This action will archive the employee record and deactivate the linked account.
-                          </p>
-
-                          <div style={{ display: "grid", gap: 12 }}>
-                            <label style={{ display: "grid", gap: 6, fontSize: 14 }}>
-                              Termination date
-                              <input
-                                type="date"
-                                required
-                                value={terminationDate}
-                                max={`${new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, "0")}-${String(new Date().getDate()).padStart(2, "0")}`}
-                                onChange={(event) => setTerminationDate(event.target.value)}
-                                disabled={isTerminating}
-                                style={{ padding: 10, border: "1px solid #d0d5dd", borderRadius: 8 }}
-                              />
-                            </label>
-
-                            <label style={{ display: "grid", gap: 6, fontSize: 14 }}>
-                              Termination reason
-                              <select
-  required
-  value={terminationReason}
-  onChange={(event) => setTerminationReason(event.target.value)}
-  disabled={isTerminating}
-  style={{ padding: 10, border: "1px solid #d0d5dd", borderRadius: 8 }}
->
-  <option value="">Select a termination reason</option>
-  {TERMINATION_REASONS.map((reason) => (
-    <option key={reason} value={reason}>
-      {reason}
-    </option>
-  ))}
-</select>
-                            </label>
-                          </div>
-
-                          <div style={{ display: "flex", gap: 12, marginTop: 16 }}>
-                            <button
-                              type="button"
-                              disabled={isTerminating}
-                              onClick={() => setShowTerminationForm(false)}
-                              style={{
-                                padding: "10px 16px",
-                                border: "1px solid #d0d5dd",
-                                borderRadius: 8,
-                                background: "#fff",
-                                cursor: "pointer"
-                              }}
-                            >
-                              Cancel
-                            </button>
-
-                            <button
-                              type="submit"
-                              disabled={isTerminating || !terminationDate || terminationReason.trim().length < 3}
-                              style={{
-                                padding: "10px 16px",
-                                border: "none",
-                                borderRadius: 8,
-                                background: "#b42318",
-                                color: "#fff",
-                                cursor: isTerminating ? "not-allowed" : "pointer"
-                              }}
-                            >
-                              {isTerminating ? "Terminating..." : "Confirm Termination"}
-                            </button>
-                          </div>
-                        </form>
-                      )}
                       {/* Pending Banking Request */}
                       {pendingBankingRequest && (
                         <div style={{

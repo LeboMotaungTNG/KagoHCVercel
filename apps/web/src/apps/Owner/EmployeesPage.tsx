@@ -39,7 +39,7 @@ export const EmployeesPage = () => {
     setFetchError("");
     try {
       const token = localStorage.getItem("token");
-      const res = await fetch(`${API_URL}/employees`, {
+      const res = await fetch(`${API_URL}/employees?status=all`, {
         headers: { "Authorization": `Bearer ${token}`, "Content-Type": "application/json" },
       });
       const data = await res.json();
