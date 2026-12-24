@@ -276,6 +276,9 @@ interface Employee {
   exitType?: string;
   terminationDate?: string;
   terminationReason?: string;
+  terminationNotes?: string;
+  retentionStatus?: string;
+  legalHold?: boolean;
   retainUntil?: string;
   startDate: string;
   workLocation: string;
@@ -422,7 +425,10 @@ const mapRawEmployee = (raw: any): Employee => {
     exitType: raw?.exitType || "",
     terminationDate: raw?.terminationDate || "",
     terminationReason: raw?.terminationReason || "",
-    retainUntil: raw?.retainUntil || "",
+    retainUntil: raw?.retentionUntil || raw?.retainUntil || "",
+    terminationNotes: raw?.terminationNotes || "",
+    retentionStatus: raw?.retentionStatus || "",
+    legalHold: raw?.legalHold === true,
     startDate: isoDate(raw?.startDate || raw?.hireDate || raw?.hire_date || raw?.employment_details?.hire_date),
     workLocation: raw?.workLocation || raw?.work_location || raw?.employment_details?.work_location || "",
     bankName: raw?.bankName || raw?.banking_details?.bank_name || "",
@@ -831,11 +837,6 @@ function EmployeeProfileContent() {
     }
   };
 
-  const terminateEmployee = () => {
-    const empId = employee.employeeId || employee.id;
-    const empName = employee.fullName;
-    window.location.href = `../Termination/Termination.html?id=${empId}&name=${encodeURIComponent(empName)}`;
-  };
 
   useEffect(() => {
     loadAllEmployees();
@@ -1482,6 +1483,9 @@ function EmployeeProfileContent() {
                               terminationDate: employee.terminationDate,
                               terminationReason: employee.terminationReason,
                               retainUntil: employee.retainUntil,
+                              terminationNotes: employee.terminationNotes,
+                              retentionStatus: employee.retentionStatus,
+                              legalHold: employee.legalHold,
                             }}
                             onChanged={(updated, message) => {
                               setEmployee(prev => ({
@@ -1490,7 +1494,10 @@ function EmployeeProfileContent() {
                                 exitType: updated?.exitType || "",
                                 terminationDate: updated?.terminationDate || "",
                                 terminationReason: updated?.terminationReason || "",
-                                retainUntil: updated?.retainUntil || "",
+                                retainUntil: updated?.retentionUntil || updated?.retainUntil || "",
+                                terminationNotes: updated?.terminationNotes || "",
+                                retentionStatus: updated?.retentionStatus || "",
+                                legalHold: updated?.legalHold === true,
                               }));
                               showAlert(message, 'success');
                               loadAllEmployees();
@@ -1541,7 +1548,7 @@ function EmployeeProfileContent() {
                       </div>
 
                       {/* Action Buttons */}
-                      <div style={{ display: "flex", gap: 12, justifyContent: "center" }}>
+                      <div style={{ display: "flex", gap: 12, justifyContent: "center", flexWrap: "wrap" }}>
                         <button
                           type="button"
                           onClick={() => openEditModal('info')}
