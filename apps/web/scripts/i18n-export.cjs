@@ -20,7 +20,7 @@ const LOCALES = path.join(SRC, 'shared', 'i18n', 'locales');
 const LANGS = ['af', 'zu', 'nso', 'tn', 'st', 'ts', 'xh'];
 const OUT = path.join(WEB, 'translations.csv');
 
-const UI_PROPS = new Set(['placeholder', 'title', 'label', 'aria-label', 'alt', 'helperText', 'description', 'emptyText', 'message', 'subtitle', 'text', 'tooltip', 'header', 'heading', 'hint', 'caption', 'confirmText', 'cancelText', 'okText', 'buttonText', 'actionLabel', 'emptyMessage', 'sub', 'eyebrow', 'note', 'approveLabel']);
+const UI_PROPS = new Set(['placeholder', 'title', 'label', 'aria-label', 'alt', 'helperText', 'description', 'emptyText', 'message', 'subtitle', 'text', 'tooltip', 'header', 'heading', 'hint', 'caption', 'confirmText', 'cancelText', 'okText', 'buttonText', 'actionLabel', 'emptyMessage', 'sub', 'eyebrow', 'note', 'approveLabel', 'blurb']);
 const UI_CALLS = new Set(['showAlert', 'setError', 'setSuccess', 'setMessage', 'alert', 'confirm', 'showToast', 'toast', 'setAlert', 'setFormError', 'setNotice', 'notify', 'setStatusMsg', 'setInfo', 'setSaveMsg']);
 const found = new Map(); // text -> first file
 
@@ -28,7 +28,7 @@ const texty = (s) => s.length >= 2 && /[A-Za-z]{2}/.test(s) && !/^[a-z0-9_.\-\/:
 const add = (raw, file) => { const s = raw.replace(/\s+/g, ' ').trim(); if (texty(s) && !found.has(s)) found.set(s, file); };
 
 function scan(file) {
-  const rel = path.relative(SRC, file);
+  const rel = path.relative(SRC, file).split(path.sep).join('/');
   const sf = ts.createSourceFile(file, fs.readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true, /x$/.test(file) ? ts.ScriptKind.TSX : (/\.js$/.test(file) ? ts.ScriptKind.JS : ts.ScriptKind.TS));
   const visit = (n) => {
     if (ts.isJsxText(n)) add(n.getText(), rel);
