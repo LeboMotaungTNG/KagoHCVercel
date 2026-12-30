@@ -1,3 +1,4 @@
+import { TimePayrollPreviewPanel } from "../../shared/components/TimePayrollPreviewPanel";
 
 
 import React, { useMemo, useState, useEffect } from "react";
@@ -187,7 +188,7 @@ const PayrollPageContent: React.FC = () => {
           onPayroll: true,
         })
       });
-      
+
       if (response.ok) {
         setEmployees(prev => prev.map(e =>
           e.id === employee.id ? { ...e, onPayroll: true } : e
@@ -208,7 +209,7 @@ const PayrollPageContent: React.FC = () => {
     onPayrollEmployees.forEach(emp => {
       csv += `${emp.fullName},${emp.department},${emp.basicSalary},${emp.netSalary}\n`;
     });
-    
+
     const blob = new Blob([csv], { type: 'text/csv' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -224,7 +225,7 @@ const PayrollPageContent: React.FC = () => {
     const totalPAYE = totalGross * 0.18;
     const totalUIF = totalGross * 0.01;
     const totalSDL = totalGross * 0.01;
-    
+
     const report = `
 EMPLOYER DECLARATION (EMP201)
 =============================
@@ -235,7 +236,7 @@ UIF (1%): R${totalUIF}
 SDL (1%): R${totalSDL}
 Total Payable: R${totalPAYE + totalUIF + totalSDL}
     `;
-    
+
     const blob = new Blob([report], { type: 'text/plain' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -2781,6 +2782,8 @@ Total Payable: R${totalPAYE + totalUIF + totalSDL}
         }}
         onSave={handleSavePayroll}
       />
+
+      <TimePayrollPreviewPanel />
     </PerformancePage>
   );
 };

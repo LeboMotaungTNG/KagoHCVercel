@@ -1,3 +1,4 @@
+import { TimePayrollPreviewPanel } from "../../shared/components/TimePayrollPreviewPanel";
 import React from "react";
 import { Banknote } from "lucide-react";
 import SharedLayout from "./SharedLayout";
@@ -13,6 +14,8 @@ const PayrollOfficerPage: React.FC = () => (
         subtitle="Company payroll rules used when processing pay."
       />
       <PayrollSettingsTab />
+
+      <TimePayrollPreviewPanel />
     </PerformancePage>
   </SharedLayout>
 );
