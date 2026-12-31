@@ -1,3 +1,5 @@
+import { useTimeAttendanceAccess } from '../../shared/utils/timeAttendanceAccess';
+import { TimePunchPanel } from "../../shared/components/TimePunchPanel";
 import React, { useMemo, useState } from "react";
 import { Helmet } from "react-helmet-async";
 import { useNavigate } from "react-router-dom";
@@ -884,6 +886,12 @@ const EmployeeDashboardBody: React.FC<Props> = ({
   clockIn,
   clockOut,
 }) => {
+  const attendanceAccess = useTimeAttendanceAccess();
+
+  const timePunchPilotEnabled =
+    attendanceAccess.status !== 'disabled';
+
+
   const navigate = useNavigate();
 
   const [modal, setModal] = useState<null | "events" | "directory">(null);
@@ -960,13 +968,17 @@ const EmployeeDashboardBody: React.FC<Props> = ({
         <GreetingHeader user={user} onLeave={onLeave} />
 
         <div className="kg-row kg-row-hero">
-          <TodaysSessionCard
+          {timePunchPilotEnabled && canClock ? (
+              <TimePunchPanel />
+            ) : (
+              <TodaysSessionCard
             today={today}
             canClock={canClock}
             onClockIn={clockIn}
             onClockOut={clockOut}
             location={typeof user?.department === "object" ? (user?.department as any)?.name : (user?.department as any) || "KagoHC HQ"}
           />
+            )}
           <StreakCard rate={stats.rate || 92} />
         </div>
 

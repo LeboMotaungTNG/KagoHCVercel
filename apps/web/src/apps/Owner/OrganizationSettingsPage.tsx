@@ -1,3 +1,5 @@
+import { TimeAttendanceManagementPanel } from "../../shared/components/TimeAttendanceManagementPanel";
+import { TimeLocationManagementPanel, timeLocationManagementEnabled } from "../../shared/components/TimeLocationManagementPanel";
 import { LANGUAGE_CHANGED } from "../../shared/i18n";
 import React, { useState, useEffect } from "react";
 import {
@@ -1445,7 +1447,15 @@ export const OrganizationSettingsPage = () => {
         />
       </div>
       {activeTab === "company" && <CompanyDetailsTab />}
-      {activeTab === "hours" && <WorkingHoursPanel />}
+      {activeTab === "hours" && (
+        <>
+          <WorkingHoursPanel />
+          {timeLocationManagementEnabled && (
+            <TimeLocationManagementPanel />
+          )}
+          <TimeAttendanceManagementPanel />
+        </>
+      )}
       {/* The full Payroll page (runs, payslips, EMP201, settings) — formerly /owner/payroll. */}
       {activeTab === "payroll" && <Payroll embedded />}
       {activeTab === "leave" && <LeaveSettingsTab />}

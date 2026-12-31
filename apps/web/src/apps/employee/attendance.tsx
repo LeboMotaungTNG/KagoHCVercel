@@ -1,3 +1,7 @@
+import { useTimeAttendanceAccess } from '../../shared/utils/timeAttendanceAccess';
+import { TimeCorrectionsPanel } from "../../shared/components/TimeCorrectionsPanel";
+import { TimeEmployeeTimesheetsPanel } from "../../shared/components/TimeEmployeeTimesheetsPanel";
+import { TimePunchPanel } from "../../shared/components/TimePunchPanel";
 
 
 import React, { useState, useEffect, useMemo } from "react";
@@ -801,6 +805,12 @@ const HistoryTable: React.FC<HistoryTableProps> = ({ records, onSelect, overtime
 // ” Page Content (state orchestration) ”
 
 const EmployeeAttendanceContent: React.FC = () => {
+  const attendanceAccess = useTimeAttendanceAccess();
+
+  const timePunchPilotEnabled =
+    attendanceAccess.status !== 'disabled';
+
+
   const {
     
     records, todayRecord,
@@ -873,7 +883,7 @@ const EmployeeAttendanceContent: React.FC = () => {
       <div style={{ display: "grid", gridTemplateColumns: "minmax(0,2fr) minmax(0,1fr)", gap: 24, marginBottom: 24, alignItems: "start" }}>
         {/* Left column */}
         <div style={{ display: "flex", flexDirection: "column", gap: 24 }}>
-          <ClockPanel
+          {timePunchPilotEnabled ? <><TimePunchPanel /><TimeEmployeeTimesheetsPanel /><TimeCorrectionsPanel mode="employee" /></> : (<ClockPanel
                       state={clock}
             onClockIn={handleClockIn}
             onClockOut={handleClockOut}
@@ -882,13 +892,13 @@ const EmployeeAttendanceContent: React.FC = () => {
             breakTotalMs={breakTotalMs}
                         includeLocation={includeLocation}
             onToggleLocation={locationTrackingAvailable ? setIncludeLocation : undefined}
-          />
+          />)}
           
-          <BreakControls
+          {!timePunchPilotEnabled && (<BreakControls
             clockedIn={clock.clockedIn}
             clockedOut={!clock.clockedIn && clock.clockOutTime !== null}
             variant="panel"
-          />
+          />)}
           
           <HistoryTable
             records={records}

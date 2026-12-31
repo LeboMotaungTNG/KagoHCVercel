@@ -1,3 +1,5 @@
+import { TimeAttendanceManagementPanel } from "../../shared/components/TimeAttendanceManagementPanel";
+import { TimeLocationManagementPanel, timeLocationManagementEnabled } from "../../shared/components/TimeLocationManagementPanel";
 import React, { useState, useEffect, useMemo } from "react";
 import SharedLayout from "./SharedLayout";
 import {
@@ -657,6 +659,11 @@ function AttendanceContent() {
           {selectedRow && <DetailsModal row={selectedRow} onClose={() => setSelectedRow(null)} onExport={handleExportRecord} />}
         </>
       )}
+
+
+      {timeLocationManagementEnabled && <TimeLocationManagementPanel />}
+      <TimeAttendanceManagementPanel />
+
     </div>
   );
 }
