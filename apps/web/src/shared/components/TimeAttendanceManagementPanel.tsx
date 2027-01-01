@@ -1,3 +1,4 @@
+import { TimeAttendanceLocationReview } from './TimeAttendanceLocationReview';
 import { useTimeAttendanceAccess } from '../utils/timeAttendanceAccess';
 import { isAllowedAttendanceApi } from '../utils/timeAttendanceAccess';
 import { attendanceLayoutStyle } from './timeAttendanceTheme';
@@ -1459,7 +1460,21 @@ function TimeAttendanceManagementPanelContent() {
           </p>
         </>
       )}
-    </section>
+
+
+      {workspace && (
+        <TimeAttendanceLocationReview
+          key={workspace.scope}
+          scope={workspace.scope}
+          employeeOptions={
+            (workspace as unknown as {
+              employees?: unknown
+            }).employees
+          }
+        />
+      )}
+
+</section>
   );
 }
 export function TimeAttendanceManagementPanel() {

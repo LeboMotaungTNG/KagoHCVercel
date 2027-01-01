@@ -1,3 +1,4 @@
+import type { WorkingMode } from './timePunchWorkMode';
 import { verifyConfiguredPunchSession } from './timeAttendanceAccess';
 import {
   attendanceConfigured,
@@ -399,7 +400,7 @@ async function synchronise(
   }
 }
 
-async function capture(type: PunchType): Promise<void> {
+async function capture(type: PunchType, workMode?: WorkingMode): Promise<void> {
   if (!timePunchPilotEnabled) return;
 
   const token = alignAccount();
@@ -444,7 +445,7 @@ async function capture(type: PunchType): Promise<void> {
       readToken,
       type,
       'web',
-      !navigator.onLine
+      !navigator.onLine, workMode
     );
 
     if (!currentSession(token, verified)) return;

@@ -1,3 +1,4 @@
+import type { WorkingMode } from './timePunchWorkMode';
 import {
   punchScope,
   enqueuePunch,
@@ -207,7 +208,7 @@ export async function captureVerifiedPunch(
   getCurrentToken: TokenReader,
   type: PunchType,
   source: PunchSource,
-  capturedOffline: boolean
+  capturedOffline: boolean, workMode?: WorkingMode
 ) {
   if (getCurrentToken() !== session.token) {
     throw new Error('Attendance session changed');
@@ -218,7 +219,7 @@ export async function captureVerifiedPunch(
     session.queueScope,
     type,
     source,
-    capturedOffline
+    capturedOffline, workMode
   );
 }
 

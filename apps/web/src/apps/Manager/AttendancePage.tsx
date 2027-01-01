@@ -1,5 +1,6 @@
 import { TimeAttendanceManagementPanel } from "../../shared/components/TimeAttendanceManagementPanel";
-import { TimeLocationManagementPanel, timeLocationManagementEnabled } from "../../shared/components/TimeLocationManagementPanel";
+import { TimeLocationManagementPanel } from "../../shared/components/TimeLocationManagementPanel";
+import { useTimeAttendanceAccess } from "../../shared/utils/timeAttendanceAccess";
 import React, { useState, useEffect, useMemo } from "react";
 import SharedLayout from "./SharedLayout";
 import {
@@ -661,8 +662,7 @@ function AttendanceContent() {
       )}
 
 
-      {timeLocationManagementEnabled && <TimeLocationManagementPanel />}
-      <TimeAttendanceManagementPanel />
+
 
     </div>
   );
@@ -670,12 +670,65 @@ function AttendanceContent() {
 
 // ─── Export ───────────────────────────────────────────────────────────────────
 
+function AttendanceWorkspace() {
+
+  const access = useTimeAttendanceAccess();
+
+  if (access.status === 'checking') {
+
+    return (
+      <div
+        className="card border-0 shadow-sm rounded-4 p-4"
+        role="status"
+      >
+        Verifying attendance access...
+      </div>
+    );
+  }
+
+  if (access.status === 'unavailable') {
+
+    return (
+      <div className="alert alert-warning" role="alert">
+        Attendance access could not be verified.
+        Please reconnect or refresh the page.
+      </div>
+    );
+  }
+
+  if (access.status === 'disabled') {
+
+    return <AttendanceContent />;
+  }
+
+  if (access.status === 'enabled') {
+
+    return (
+      <div className="d-flex flex-column gap-4">
+
+        <TimeAttendanceManagementPanel
+          key={'attendance-' + access.version}
+        />
+
+        {access.locationEnabled && (
+          <TimeLocationManagementPanel
+            key={'location-' + access.version}
+          />
+        )}
+
+      </div>
+    );
+  }
+
+  return null;
+}
+
 const AttendancePage: React.FC<{ embedded?: boolean }> = ({ embedded = false }) =>
   embedded ? (
-    <AttendanceContent />
+    <AttendanceWorkspace />
   ) : (
     <SharedLayout title="Attendance Tracker">
-      <AttendanceContent />
+      <AttendanceWorkspace />
     </SharedLayout>
   );
 
