@@ -1,3 +1,9 @@
+
+import {
+  workingModeFields,
+  type WorkingMode
+} from './timePunchWorkMode';
+
 export type PunchType =
   'in' | 'out' | 'break_start' | 'break_end';
 
@@ -7,6 +13,8 @@ export type QueueOutcome =
   'acknowledged' | 'retry' | 'paused' | 'needs_review';
 
 export interface QueuedPunch {
+  workMode?: WorkingMode;
+
   localId?: number;
   scope: string;
   clientPunchId: string;
@@ -124,7 +132,7 @@ export async function enqueuePunch(
   scope: string,
   type: PunchType,
   source: PunchSource,
-  capturedOffline: boolean
+  capturedOffline: boolean, workMode?: WorkingMode
 ): Promise<QueuedPunch> {
   validateScope(scope);
 
@@ -137,6 +145,7 @@ export async function enqueuePunch(
   }
 
   const entry: QueuedPunch = {
+    ...workingModeFields(type, workMode),
     scope,
     clientPunchId: crypto.randomUUID(),
     type,
@@ -219,6 +228,7 @@ export function buildPunchPayload(
   now: number = Date.now()
 ) {
   return {
+    ...workingModeFields(entry.type, entry.workMode),
     clientPunchId: entry.clientPunchId,
     type: entry.type,
     source: entry.source,

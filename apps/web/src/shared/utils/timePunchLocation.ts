@@ -1,6 +1,13 @@
+
+import {
+  parseAllowedWorkingModes,
+  type WorkingMode
+} from './timePunchWorkMode';
+
 import type { PunchSession } from './timePunchSync';
 
 export interface LocationPolicy {
+  allowedWorkModes: WorkingMode[];
   locationRequired: boolean;
   acknowledged: boolean;
   captureAllowed: boolean;
@@ -88,6 +95,9 @@ async function requestPolicy(
 
     return {
       locationRequired: data.locationRequired,
+      allowedWorkModes: parseAllowedWorkingModes(
+        data.allowedWorkModes
+      ),
       acknowledged: data.acknowledged,
       captureAllowed:
         data.captureAllowed &&
@@ -114,12 +124,12 @@ export function readLocationPolicy(
   );
 }
 
-export function acknowledgeLocationPolicy(
+export async function acknowledgeLocationPolicy(
   session: PunchSession,
   policy: LocationPolicy,
   getToken: TokenReader
 ) {
-  return requestPolicy(
+  await requestPolicy(
     session,
     getToken,
     'location-acknowledgement',
@@ -129,6 +139,7 @@ export function acknowledgeLocationPolicy(
       version: policy.noticeVersion,
     }
   );
+  return readLocationPolicy(session, getToken);
 }
 
 export async function requestPunchLocation(

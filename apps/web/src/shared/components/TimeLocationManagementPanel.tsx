@@ -1,3 +1,19 @@
+import { TimeLocationRetentionPanel } from './TimeLocationRetentionPanel';
+import {
+  SITE_KINDS,
+  WORK_ARRANGEMENTS,
+  arrangementLabels,
+  arrangementDescriptions,
+  siteKindLabel,
+  arrangementIssue,
+  type SiteKind,
+  type WorkArrangement,
+} from '../utils/timeWorkArrangement';
+import {
+  parseSiteGeocodingResponse,
+  type SiteAddressRequest,
+} from '../utils/timeSiteGeocoding';
+import { lazy as lazySiteMap, Suspense as SiteMapSuspense } from 'react';
 import { useTimeAttendanceAccess } from '../utils/timeAttendanceAccess';
 import {
   productionAttendanceConfigured,
@@ -16,7 +32,12 @@ export const timeLocationManagementEnabled =
     import.meta.env.VITE_ENABLE_TIME_LOCATION_PILOT === 'true'
   );
 
+const TimeSiteLocationPicker = lazySiteMap(
+  () => import('./TimeSiteLocationPicker')
+);
+
 interface Site {
+  kind?: SiteKind;
   id: string;
   name: string;
   address: string;
@@ -33,6 +54,7 @@ interface EmployeeRow {
   name: string;
   code: string;
   policy: {
+    workingArrangement?: WorkArrangement | null;
     revision: string | null;
     locationRequired: boolean;
     siteIds: string[];
@@ -53,6 +75,7 @@ interface ManagementData {
 }
 
 interface SiteForm {
+  kind: SiteKind;
   id: string;
   name: string;
   address: string;
@@ -62,6 +85,7 @@ interface SiteForm {
 }
 
 const emptySite: SiteForm = {
+  kind: 'office',
   id: '',
   name: '',
   address: '',
@@ -139,7 +163,13 @@ async function callAPI(
   }
 
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 15000);
+  const timeout = setTimeout(
+      () => controller.abort(),
+      endpoint === '/sites/geocode' &&
+      import.meta.env.DEV === true
+        ? 45000
+        : 15000
+    );
 
   try {
     const response = await fetch(apiBase() + endpoint, {
@@ -182,7 +212,11 @@ async function callAPI(
   }
 }
 
-function TimeLocationManagementPanelContent() {
+function TimeLocationManagementPanelContent({
+  sessionKey
+}: {
+  sessionKey: string | number
+}) {
   const [data, setData] = useState<ManagementData | null>(null);
   const [token, setToken] = useState<string | null>(null);
   const [denied, setDenied] = useState(false);
@@ -195,6 +229,18 @@ function TimeLocationManagementPanelContent() {
   const [selected, setSelected] = useState<EmployeeRow | null>(null);
   const [assigned, setAssigned] = useState<string[]>([]);
   const [required, setRequired] = useState(false);
+
+  const [arrangement, setArrangement] =
+    useState<WorkArrangement | ''>('');
+
+  const assignmentWarning = data && selected
+    ? arrangementIssue(
+        arrangement,
+        assigned,
+        data.sites,
+        required
+      )
+    : null;
 
   async function refresh(
     page = 1,
@@ -321,6 +367,41 @@ function TimeLocationManagementPanelContent() {
     }
   }
 
+
+  async function lookupSiteAddress(
+    request: SiteAddressRequest
+  ) {
+    if (
+      !data ||
+      !token ||
+      readToken() !== token ||
+      busy
+    ) {
+      throw new Error('Management session unavailable');
+    }
+
+    const currentToken = token;
+    const scope = data.scope;
+
+    if (typeof scope !== 'string' || !scope) {
+      throw new Error('Management scope unavailable');
+    }
+
+    const response = await callAPI(
+      currentToken,
+      '/sites/geocode',
+      'POST',
+      request,
+      scope
+    );
+
+    if (readToken() !== currentToken) {
+      throw new Error('Management session changed');
+    }
+
+    return parseSiteGeocodingResponse(response, request);
+  }
+
   async function saveSite(event: FormEvent) {
     event.preventDefault();
 
@@ -340,7 +421,7 @@ function TimeLocationManagementPanelContent() {
       radiusM < 50 || radiusM > 1000
     ) {
       setMessage(
-        'Provide valid coordinates and a radius from 50 to 1000 metres.'
+        'Select a work location and provide a radius from 50 to 1000 metres.'
       );
       return;
     }
@@ -350,6 +431,7 @@ function TimeLocationManagementPanelContent() {
       form.id ? 'PUT' : 'POST',
       {
         name: form.name.trim(),
+        kind: form.kind,
         address: form.address.trim(),
         centre: {
           type: 'Point',
@@ -363,6 +445,7 @@ function TimeLocationManagementPanelContent() {
   function editSite(site: Site) {
     setForm({
       id: site.id,
+      kind: site.kind ?? 'office',
       name: site.name,
       address: site.address,
       lat: String(site.centre.coordinates[1]),
@@ -375,6 +458,9 @@ function TimeLocationManagementPanelContent() {
     setSelected(employee);
     setAssigned(employee.policy.siteIds);
     setRequired(employee.policy.locationRequired);
+    setArrangement(
+      employee.policy.workingArrangement ?? ''
+    );
   }
 
   if (
@@ -441,9 +527,6 @@ function TimeLocationManagementPanelContent() {
             {([
               ['name', 'Site name'],
               ['address', 'Address'],
-              ['lat', 'Latitude'],
-              ['lng', 'Longitude'],
-              ['radiusM', 'Geofence radius (metres)'],
             ] as const).map(([key, label]) => (
               <label key={key} style={{ display: 'grid', gap: 6 }}>
                 {label}
@@ -460,6 +543,89 @@ function TimeLocationManagementPanelContent() {
                 />
               </label>
             ))}
+
+              <label
+                style={{
+                  display: 'grid',
+                  gap: 6,
+                  gridColumn: '1 / -1',
+                }}
+              >
+                Work site classification
+
+                <select
+                  className="form-select"
+                  value={form.kind}
+                  disabled={busy || Boolean(form.id)}
+                  onChange={event =>
+                    setForm(previous => ({
+                      ...previous,
+                      kind: event.target.value as SiteKind,
+                    }))
+                  }
+                >
+                  {SITE_KINDS.map(kind => (
+                    <option key={kind} value={kind}>
+                      {siteKindLabel(kind)}
+                    </option>
+                  ))}
+                </select>
+
+                <small className="text-muted">
+                  {form.id
+                    ? 'Create a new site to change its classification.'
+                    : 'Remote and field locations are restricted to authorised management.'}
+                </small>
+              </label>
+
+              <SiteMapSuspense
+                fallback={<div>Loading location map...</div>}
+              >
+                <TimeSiteLocationPicker
+                  key={form.id || 'new-site'}
+                  latitude={form.lat}
+                  longitude={form.lng}
+                  radiusM={form.radiusM}
+                  disabled={busy}
+                  address={form.address}
+                  onLookup={lookupSiteAddress}
+                  onSelect={(point, selectedAddress = '') => {
+                    if (!token || readToken() !== token) return;
+
+                    setForm(previous => ({
+                      ...previous,
+                      lat: String(point.lat),
+                      lng: String(point.lng),
+                      address: selectedAddress,
+                    }));
+                  }}
+                  onResolvedAddress={(point, resolvedAddress) => {
+                    if (!token || readToken() !== token) return;
+
+                    setForm(previous => {
+                      if (
+                        previous.id !== form.id ||
+                        previous.lat !== String(point.lat) ||
+                        previous.lng !== String(point.lng) ||
+                        previous.address.trim()
+                      ) {
+                        return previous;
+                      }
+
+                      return {
+                        ...previous,
+                        address: resolvedAddress,
+                      };
+                    });
+                  }}
+                  onRadiusChange={value =>
+                    setForm(previous => ({
+                      ...previous,
+                      radiusM: value,
+                    }))
+                  }
+                />
+              </SiteMapSuspense>
 
             <div style={{ display: 'flex', alignItems: 'end', gap: 8 }}>
               <button className="btn btn-info text-white" type="submit" style={attendanceLayoutStyle(primary)} disabled={busy}>
@@ -491,7 +657,7 @@ function TimeLocationManagementPanelContent() {
                 {data.sites.map(site => (
                   <tr key={site.id} style={{ borderBottom: '1px solid #eee' }}>
                     <td style={{ padding: 12 }}>
-                      <strong>{site.name}</strong>
+                      <strong>{site.name} ? {siteKindLabel(site.kind)}</strong>
                       <div style={{ fontSize: 12, color: '#667085' }}>
                         {site.address}
                       </div>
@@ -639,7 +805,56 @@ function TimeLocationManagementPanelContent() {
             }}>
               <h4 className="fw-bold text-dark" style={attendanceLayoutStyle({ marginTop: 0 })}>{selected.name}</h4>
 
-              <label>
+              <>
+                <label
+                  style={{
+                    display: 'grid',
+                    gap: 6,
+                    marginBottom: 12,
+                  }}
+                >
+                  Working arrangement
+
+                  <select
+                    className="form-select"
+                    value={arrangement}
+                    disabled={busy}
+                    onChange={event =>
+                      setArrangement(
+                        event.target.value as WorkArrangement | ''
+                      )
+                    }
+                  >
+                    {!selected?.policy.workingArrangement && (
+                      <option value="">
+                        Existing location policy
+                      </option>
+                    )}
+
+                    {WORK_ARRANGEMENTS.map(value => (
+                      <option key={value} value={value}>
+                        {arrangementLabels[value]}
+                      </option>
+                    ))}
+                  </select>
+
+                  {arrangement && (
+                    <small className="text-muted">
+                      {arrangementDescriptions[arrangement]}
+                    </small>
+                  )}
+                </label>
+
+                {assignmentWarning && (
+                  <div
+                    className="alert alert-warning"
+                    role="status"
+                  >
+                    {assignmentWarning}
+                  </div>
+                )}
+
+                <label>
                 <input className="form-check-input"
                   type="checkbox"
                   checked={required}
@@ -648,6 +863,7 @@ function TimeLocationManagementPanelContent() {
                 />
                 {' '}Require location at attendance punches
               </label>
+              </>
 
               <h4 className="fw-bold text-dark">Assigned sites</h4>
 
@@ -668,7 +884,7 @@ function TimeLocationManagementPanelContent() {
                         : previous.filter(id => id !== site.id)
                     )}
                   />
-                  {' '}{site.name}
+                  {' '}{site.name} ? {siteKindLabel(site.kind)}
                   {!site.active && ' (inactive — remove assignment)'}
                 </label>
               ))}
@@ -686,7 +902,10 @@ function TimeLocationManagementPanelContent() {
                   `/employees/${selected.id}/location-policy`,
                   'PUT',
                   {
-                    locationRequired: required,
+                    ...(arrangement
+                  ? { workingArrangement: arrangement }
+                  : {}),
+                locationRequired: required,
                     siteIds: assigned,
                   },
                   selected.policy.revision || 'none'
@@ -707,6 +926,33 @@ function TimeLocationManagementPanelContent() {
           )}
         </>
       )}
+
+      {data &&
+        token &&
+        !denied &&
+        readToken() === token &&
+        import.meta.env.DEV === true &&
+        import.meta.env.VITE_ENABLE_TIME_LOCATION_EVIDENCE_PILOT === 'true' &&
+        (
+          window.location.hostname === 'localhost' ||
+          window.location.hostname === '127.0.0.1'
+        ) && (
+          <TimeLocationRetentionPanel
+            scope={data.scope}
+            sessionKey={sessionKey}
+            request={(method, endpoint, body) =>
+              callAPI(
+                token,
+                endpoint,
+                method,
+                body,
+                data.scope
+              )
+            }
+          />
+        )
+      }
+
     </section>
   );
 }
@@ -720,6 +966,9 @@ export function TimeLocationManagementPanel() {
   if (!access.locationEnabled) return null;
 
   return (
-    <TimeLocationManagementPanelContent key={access.version} />
+    <TimeLocationManagementPanelContent
+      key={access.version}
+      sessionKey={access.version}
+    />
   );
 }

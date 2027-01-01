@@ -1,3 +1,13 @@
+
+import { useState } from 'react';
+
+import {
+  chooseWorkingMode,
+  isWorkingMode,
+  workingModeLabels,
+  type WorkingMode
+} from '../utils/timePunchWorkMode';
+
 import { useTimeAttendanceAccess } from '../utils/timeAttendanceAccess';
 import { attendanceLayoutStyle } from './timeAttendanceTheme';
 import type { CSSProperties } from 'react';
@@ -46,6 +56,24 @@ function formatTime(value: string | null) {
 function TimePunchPanelContent() {
   const punch = usePunch();
 
+  const [modeChoice, setModeChoice] = useState<{
+    revision: string | null;
+    mode: WorkingMode;
+  } | null>(null);
+
+  const allowedModes =
+    punch.locationPolicy?.allowedWorkModes ?? [];
+
+  const selectedMode = chooseWorkingMode(
+    allowedModes,
+    modeChoice?.revision === punch.locationPolicy?.revision
+      ? modeChoice?.mode
+      : undefined
+  );
+
+  const needsModeSelection =
+    allowedModes.length > 1 && !selectedMode;
+
   const confirmedStatus = !punch.confirmed
     ? 'Awaiting confirmation'
     : punch.confirmed.onBreak
@@ -81,6 +109,54 @@ function TimePunchPanelContent() {
       }}>
         Server-verified attendance
       </p>
+
+      {!punch.projected.clockedIn && allowedModes.length > 0 && (
+        <div className="mb-3">
+
+          <label
+            className="form-label fw-semibold"
+            htmlFor="employee-working-mode"
+          >
+            Working mode
+          </label>
+
+          <select
+            id="employee-working-mode"
+            className="form-select"
+            value={selectedMode ?? ''}
+            disabled={punch.busy || allowedModes.length === 1}
+            onChange={event => {
+              const value = event.target.value;
+
+              setModeChoice(
+                isWorkingMode(value)
+                  ? {
+                      revision:
+                        punch.locationPolicy?.revision ?? null,
+                      mode: value
+                    }
+                  : null
+              );
+            }}
+          >
+            {allowedModes.length > 1 && (
+              <option value="">Select working mode</option>
+            )}
+
+            {allowedModes.map(mode => (
+              <option key={mode} value={mode}>
+                {workingModeLabels[mode]}
+              </option>
+            ))}
+          </select>
+
+          {needsModeSelection && (
+            <small className="text-muted">
+              Select your working mode before clocking in.
+            </small>
+          )}
+        </div>
+      )}
 
       {punch.locationPolicy?.locationRequired && (
         <div style={{
@@ -174,7 +250,9 @@ function TimePunchPanelContent() {
         gap: 10,
       }}>
         {actions.map(action => {
-          const disabled = !punch.canCapture(action.type);
+          const disabled =
+            !punch.canCapture(action.type) ||
+            (action.type === 'in' && needsModeSelection);
 
           return (
             <button className="btn btn-info text-white"
@@ -182,7 +260,16 @@ function TimePunchPanelContent() {
               type="button"
               disabled={disabled}
               onClick={() => {
-                void punch.capture(action.type);
+                void punch.capture(
+                  action.type,
+                  action.type === 'in'
+                    ? selectedMode
+                    : undefined
+                );
+
+                if (action.type === 'in') {
+                  setModeChoice(null);
+                }
               }}
               style={attendanceLayoutStyle({
                 border: 0,
@@ -219,6 +306,9 @@ function TimePunchPanelContent() {
                 }}
               >
                 {entry.type.replace('_', ' ')}
+                {entry.workMode
+                  ? ' - ' + workingModeLabels[entry.workMode]
+                  : ''}
                 {' - '}
                 {formatTime(entry.deviceTime)}
                 {' - '}
